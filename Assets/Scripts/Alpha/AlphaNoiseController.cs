@@ -109,10 +109,13 @@ internal sealed class AlphaNoiseController : MonoBehaviour
             warningZones[i]=!visible[i] && warnings[i]>0;
             var selected = selectedEvents[i];
             var context=selected.HasValue ? visualTimeline?.ForNoise(selected.Value) : null;
-            var tint = context?.Color("blockarea",selected.Value.Start,time,false,false,false);
+            var tintStrength = 1f;
+            var tint = context?.Color("blockarea",selected.Value.Start,time,false,false,false,out tintStrength);
             var alpha = context?.Alpha("blockarea",selected.Value.Start,time,false,false,false) ?? 1;
             var size = context?.Size("blockarea",selected.Value.Start,time,false,false,false) ?? (1f,1f);
-            var color = tint.HasValue ? new Color((tint.Value>>16&255)/255f,(tint.Value>>8&255)/255f,(tint.Value&255)/255f,alpha) : new Color(1,0,0,alpha);
+            var color = new Color(1,0,0,alpha);
+            if (tint.HasValue)
+                color = Color.Lerp(color, new Color((tint.Value>>16&255)/255f,(tint.Value>>8&255)/255f,(tint.Value&255)/255f,alpha), tintStrength);
             styles[i] = new NoiseZoneVisual(color,new Vector2(size.Item1,size.Item2),tint.HasValue);
             warningCells[i] ??= new List<NVector>(); warningCells[i].Clear();
             foreach (var p in cells[i]) warningCells[i].Add(ScalePoint(p, i));

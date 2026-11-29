@@ -12,12 +12,10 @@ namespace MajdataPlay
     /// </summary>
     internal static class MajInstances
     {
-        // Fixed Alpha display version. Keep the upstream semantic version for protocols.
-        public const string VersionName = MajdataPlay.Alpha.AlphaVersion.Name;
 #if UNITY_EDITOR || DEBUG
         public static SemVersion GameVersion { get; } = SemVersion.Parse("0.1.51", SemVersionStyles.Strict);
 #else
-        public static SemVersion GameVersion { get; } = SemVersion.Parse("2.0.3-" + VersionName,SemVersionStyles.Strict);
+        public static SemVersion GameVersion { get; } = SemVersion.Parse(Application.version,SemVersionStyles.Strict);
 #endif
         public static GameManager GameManager
         {

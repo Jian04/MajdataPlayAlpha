@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using ManagedBass.Interop;
 
 namespace ManagedBass
 {
@@ -34,6 +35,28 @@ namespace ManagedBass
         static extern int BASS_StreamCreate(int Frequency, int Channels, BassFlags Flags, StreamProcedure Procedure, IntPtr User);
 
         /// <summary>
+        /// Keeps the static stream trampoline alive while BASS can call it.
+        /// </summary>
+        static readonly StreamProcedure StreamTrampoline = OnStream;
+
+        /// <summary>
+        /// Routes a stream callback to the procedure registered by <see cref="CreateStream(int, int, BassFlags, StreamProcedure, IntPtr)" />.
+        /// </summary>
+        /// <param name="Handle">The stream that needs writing.</param>
+        /// <param name="Buffer">The buffer to write the sample data to.</param>
+        /// <param name="Length">The number of bytes to write.</param>
+        /// <param name="User">The <see cref="CallbackContext.Id"/> of the stream's context.</param>
+        /// <returns>The number of bytes written, or <see cref="StreamProcedureType.End"/> when the context has been released.</returns>
+        [MonoPInvokeCallback(typeof(StreamProcedure))]
+        static int OnStream(int Handle, IntPtr Buffer, int Length, IntPtr User)
+        {
+            if (!CallbackContext<StreamProcedure>.TryGet(User, out var context))
+                return (int)StreamProcedureType.End;
+
+            return context.Procedure(Handle, Buffer, Length, context.User);
+        }
+
+        /// <summary>
         /// Creates a user sample stream.
         /// </summary>
         /// <param name="Frequency">The default sample rate. The sample rate can be changed using <see cref="ChannelSetAttribute(int, ChannelAttribute, float)" />.</param>
@@ -55,6 +78,7 @@ namespace ManagedBass
         /// <para>
         /// Unlike Bass.Net, a reference to <paramref name="Procedure"/> doesn't need to be held by you manually.
         /// ManagedBass automatically holds a reference and frees it when the Channel is freed.
+        /// BASS calls it through a static trampoline, so it can be any delegate, also on AOT runtimes such as IL2CPP.
         /// </para>
         /// </remarks>
         /// <exception cref="Errors.Init"><see cref="Init" /> has not been successfully called.</exception>
@@ -66,10 +90,16 @@ namespace ManagedBass
         /// <exception cref="Errors.Unknown">Some other mystery problem!</exception>
         public static int CreateStream(int Frequency, int Channels, BassFlags Flags, StreamProcedure Procedure, IntPtr User = default(IntPtr))
         {
-            var h = BASS_StreamCreate(Frequency, Channels, Flags, Procedure, User);
+            // A null procedure (STREAMPROC_DUMMY) creates a dummy stream.
+            if (Procedure == null)
+                return BASS_StreamCreate(Frequency, Channels, Flags, (StreamProcedure)null, User);
 
-            if (h != 0)
-                ChannelReferences.Add(h, 0, Procedure);
+            var context = new CallbackContext<StreamProcedure>(Procedure, User);
+            var h = BASS_StreamCreate(Frequency, Channels, Flags, StreamTrampoline, context.Id);
+
+            if (h == 0)
+                context.Release();
+            else ChannelReferences.Add(h, 0, context);
 
             return h;
         }

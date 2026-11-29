@@ -1,15 +1,28 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using ManagedBass.Interop;
 
 namespace ManagedBass
 {
     public static partial class Bass
     {
-        static readonly IOSNotifyProcedure iosnproc = status => _iosnotify?.Invoke(status);
+        /// <summary>
+        /// Keeps the static notification callback alive while BASS can call it.
+        /// </summary>
+        static readonly IOSNotifyProcedure iosnproc = OnIOSNotify;
 
         static event IOSNotifyProcedure _iosnotify;
 
-        // TODO: Needs MonoPInvokeDelegateAttribute.
+        /// <summary>
+        /// Raises <see cref="IOSNotification"/>.
+        /// </summary>
+        /// <param name="Status">The notification status.</param>
+        [MonoPInvokeCallback(typeof(IOSNotifyProcedure))]
+        static void OnIOSNotify(IOSNotify Status)
+        {
+            _iosnotify?.Invoke(Status);
+        }
+
         /// <summary>
         /// Fired when an iOS Audio Session Notification occurs.
         /// </summary>

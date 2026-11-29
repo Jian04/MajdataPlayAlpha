@@ -493,7 +493,9 @@ namespace ManagedBass
         /// <exception cref="Errors.Unknown">Some other mystery problem!</exception>
         public static int SampleLoad(byte[] Memory, long Offset, int Length, int MaxNoOfPlaybacks, BassFlags Flags)
         {
-            return GCPin.CreateStreamHelper(Pointer => SampleLoad(Pointer, Offset, Length, MaxNoOfPlaybacks, Flags), Memory);
+            // Bass copies the memory, so it only needs to be pinned during the call. Samples do not support syncs, so it could not be unpinned later.
+            using (var gcp = new GCPin(Memory))
+                return SampleLoad(gcp.Pointer, Offset, Length, MaxNoOfPlaybacks, Flags);
         }
         #endregion
     }

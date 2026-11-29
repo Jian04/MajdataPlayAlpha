@@ -1,6 +1,6 @@
-﻿# MajdataPlayAlpha
+# MajdataPlayAlpha
 
-基于 [TeamMajdata/MajdataPlay 2.0.3](https://github.com/TeamMajdata/MajdataPlay/releases/tag/2.0.3)，支持 MajdataViewAlpha 0.6.0 / 0.6.1 谱面语法。程序版本为 **alpha.0.6.1**，沿用 MajPlay 的输入、判定与计分。
+基于 [TeamMajdata/MajdataPlay 2.1.2](https://github.com/TeamMajdata/MajdataPlay/releases/tag/v2.1.2-20261119-f782592)，支持 MajdataViewAlpha 0.6.0 至 0.6.2 谱面语法。程序版本为 **0.6.2 (2.1.2)**，沿用 MajPlay 的输入、判定与计分。
 
 支持 SV / HS、BOUNCE、SPAWN / DESTROY、COLOR / COLORV、SIZE / SIZEV、ALPHA / ALPHAV、ANGLE / ANGLEV、FAKE、图片与轨迹继承、D 区、TouchSlide / P/Q / rp/rq、字幕、显示指令、噪域和滤镜。支持数值与 RGB 渐变；TEXT 支持颜色和 Fonts 内的字体路径。读取 `media_timeline.json` 的音视频剪辑。
 
@@ -17,3 +17,9 @@
 - [Phira-Pro](https://github.com/Phira-Pro/Phira-Pro)：噪域合成算法和参考素材。
 
 遵循 GPL-3.0，保留上游授权与素材来源。
+
+## 构建
+
+使用 Unity 6000.3.17f1，按上游指南初始化子模块并构建。
+
+[上游构建文档](https://docs.majdata.net/en/majdataplay/development/build)

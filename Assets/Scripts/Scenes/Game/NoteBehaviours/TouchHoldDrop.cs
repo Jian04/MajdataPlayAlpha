@@ -4,6 +4,7 @@ using MajdataPlay.Editor;
 using MajdataPlay.Extensions;
 using MajdataPlay.IO;
 using MajdataPlay.Numerics;
+using MajdataPlay.Rendering;
 using MajdataPlay.Scenes.Game.Buffers;
 using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Scenes.Game.Notes.Touch;
@@ -19,47 +20,12 @@ using UnityEngine.UI;
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
-    internal sealed partial class TouchHoldDrop : NoteLongDrop, INoteQueueMember<TouchQueueInfo>, IRendererContainer, IPoolableNote<TouchHoldPoolingInfo, TouchQueueInfo>, IMajComponent
+    internal sealed partial class TouchHoldDrop : NoteLongDrop, INoteQueueMember<TouchQueueInfo>, IPoolableNote<TouchHoldPoolingInfo, TouchQueueInfo>, IMajComponent
     {
         public TouchGroup? GroupInfo { get; private set; } = null;
         public TouchHoldGroup? BodyGroupInfo { get; private set; } = null;
         public TouchQueueInfo QueueInfo { get; private set; } = TouchQueueInfo.Default;
-        public RendererStatus RendererState
-        {
-            get => _rendererState;
-            set
-            {
-                if (State < NoteStatus.Inited)
-                {
-                    return;
-                }
 
-                switch (value)
-                {
-                    case RendererStatus.Off:
-                        for (var i = 0; i < _fanRenderers.Length; i++)
-                        {
-                            var renderer = _fanRenderers[i];
-                            renderer.enabled = false;
-                        }
-                        _borderRenderer.enabled = false;
-                        _borderMask.enabled = false;
-                        break;
-                    case RendererStatus.On:
-                        for (var i = 0; i < _fanRenderers.Length; i++)
-                        {
-                            var renderer = _fanRenderers[i];
-                            renderer.enabled = true;
-                        }
-                        _borderRenderer.enabled = true;
-                        _borderMask.enabled = true;
-                        break;
-                    default:
-                        return;
-                }
-                _rendererState = value;
-            }
-        }
         public char areaPosition;
         public bool isFirework;
 
@@ -78,12 +44,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
         GameObject _pointObject;
         GameObject _borderObject;
-        SpriteMask _borderMask;
         SpriteRenderer _pointRenderer;
-        SpriteRenderer _borderRenderer;
+        RawSpriteRenderer _borderRenderer;
         protected override Transform? UnscaledAlphaPoint => _pointObject ? _pointObject.transform : null;
         NotePoolManager _notePoolManager;
         MultTouchHandler _multTouchHandler;
+        private MaterialPropertyBlock _borderMpb;
 
         int _lastHoldState = HOLD_STATE_NONE;
         int _lastHeadState = HOLD_HEAD_STATE_NOT_JUDGED;
@@ -99,16 +65,18 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         const int _borderSortOrder = 6;
         const int _pointBorderSortOrder = 1;
 
+        private static readonly int s_ProgressPropertyId = Shader.PropertyToID("_Progress");
+
         protected override void Awake()
         {
             base.Awake();
             _notePoolManager = Majdata<NotePoolManager>.Instance!;
             _multTouchHandler = Majdata<MultTouchHandler>.Instance!;
 
-            _fanTransforms[0] = Transform.GetChild(5);
-            _fanTransforms[1] = Transform.GetChild(4);
-            _fanTransforms[2] = Transform.GetChild(3);
-            _fanTransforms[3] = Transform.GetChild(2);
+            _fanTransforms[0] = Transform.GetChild(4);
+            _fanTransforms[1] = Transform.GetChild(3);
+            _fanTransforms[2] = Transform.GetChild(2);
+            _fanTransforms[3] = Transform.GetChild(1);
 
             _fans[0] = _fanTransforms[0].gameObject;
             _fans[1] = _fanTransforms[1].gameObject;
@@ -120,24 +88,20 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 _fanRenderers[i] = _fans[i].GetComponent<SpriteRenderer>();
             }
 
-            _pointObject = transform.GetChild(6).gameObject;
-            _borderObject = transform.GetChild(1).gameObject;
+            _pointObject = transform.GetChild(5).gameObject;
+            _borderObject = transform.GetChild(0).gameObject;
             _pointRenderer = _pointObject.GetComponent<SpriteRenderer>();
-            _borderRenderer = _borderObject.GetComponent<SpriteRenderer>();
-            _borderMask = Transform.GetChild(0).GetComponent<SpriteMask>();
+            _borderRenderer = _borderObject.GetComponent<RawSpriteRenderer>();
+            _borderMpb = new();
 
             _pointObject.SetActive(true);
             _borderObject.SetActive(true);
 
-            Transform.position = new Vector3(0, 0, 0);
+            NoteHelper.Sorting.SetPosition(Transform, Vector3.zero);
             SetFansColor(new Color(1f, 1f, 1f, 0f));
-            SetFansPosition(0.4f);
+            SetFansPosition(TouchFanStartDistance);
 
-            base.SetActive(false);
-            SetFanActive(false);
-            SetBorderActive(false);
-            SetPointActive(false);
-            Active = false;
+            SetActiveWithRenderer(false);
 
             for (var i = 0; i < _fanRenderers.Length; i++)
             {
@@ -145,86 +109,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 renderer.enabled = false;
             }
             _borderRenderer.enabled = false;
-            _borderMask.enabled = false;
-            _borderMask.alphaCutoff = 0;
 
-            Transform.localScale *= USERSETTING_TOUCH_SCALE;
-        }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        protected override void Autoplay()
-        {
-            switch (AutoplayMode)
-            {
-                case AutoplayModeOption.Enable:
-                    if (!IsAutoplay)
-                    {
-                        return;
-                    }
-                    else if (IsJudged)
-                    {
-                        if (GetRemainingTime() == 0)
-                        {
-                            End();
-                        }
-                        return;
-                    }
-                    if (GetTimeSpanToJudgeTiming() >= -0.016667f)
-                    {
-                        var autoplayGrade = AutoplayGrade;
-                        if (((int)autoplayGrade).InRange(0, 14))
-                        {
-                            JudgeResult = autoplayGrade;
-                        }
-                        else
-                        {
-                            JudgeResult = (JudgeGrade)Randomizer.Next(0, 15);
-                        }
-                        ConvertJudgeGrade(ref JudgeResult);
-                        IsJudged = true;
-                        JudgeDiff = JudgeResult switch
-                        {
-                            < JudgeGrade.Perfect => 1,
-                            > JudgeGrade.Perfect => -1,
-                            _ => 0
-                        };
-                        PlayJudgeSFX(new NoteJudgeResult()
-                        {
-                            Grade = JudgeResult,
-                            IsBreak = IsBreak,
-                            IsEX = IsEX,
-                            IsMine = IsMine,
-                            Diff = JudgeDiff
-                        });
-                        _lastHeadState = HOLD_HEAD_STATE_JUDGED_AND_NOT_FEEDBACK;
-                    }
-                    break;
-                case AutoplayModeOption.DJAuto_TouchPanel_First:
-                case AutoplayModeOption.DJAuto_ButtonRing_First:
-                    DJAutoplay();
-                    break;
-            }
-            
-        }
-        void DJAutoplay()
-        {
-            if (!IsAutoplay || IsEnded)
-            {
-                return;
-            }
-            else if (IsJudged)
-            {
-                NoteManager.SimulateSensorPress(SensorPos);
-                return;
-            }
-            else if (!NoteManager.IsCurrentNoteJudgeable(QueueInfo))
-            {
-                return;
-            }
-            else if (GetTimeSpanToArriveTiming() < -FRAME_LENGTH_SEC)
-            {
-                return;
-            }
-            NoteManager.SimulateSensorClick(SensorPos);
+            var scale = Transform.localScale;
+            Transform.localScale = new Vector3(scale.x * USERSETTING_TOUCH_SCALE, scale.y * USERSETTING_TOUCH_SCALE, 1f);
         }
         public void Init(TouchHoldPoolingInfo poolingInfo)
         {
@@ -266,7 +153,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 _buttonPos = null;
             }
             PlayerReleaseTimeSec = 0;
-            JudgableRange = new(JudgeTimingWithOffset - 0.15f, JudgeTimingWithOffset + 0.316667f, ContainsType.Closed);
+            JudgableRange = new(JudgeTimingWithOffset - (TOUCH_JUDGE_SEG_1ST_PERFECT_MSEC / 1000f),
+                JudgeTimingWithOffset + (TOUCH_JUDGE_GOOD_AREA_MSEC / 1000f),
+                ContainsType.Closed);
             _waitReleaseTimeSec = 0;
 
             if (Length <= TOUCH_HOLD_HEAD_IGNORE_LENGTH_SEC + TOUCH_HOLD_TAIL_IGNORE_LENGTH_SEC)
@@ -284,30 +173,25 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             LoadSkin();
 
+            SetBorderProgress(0f);
             SetFansColor(new Color(1f, 1f, 1f, 0f));
-            _borderMask.enabled = false;
-            _borderMask.alphaCutoff = 0;
-            SetActive(true);
-            SetFanActive(false);
-            SetBorderActive(false);
-            SetPointActive(false);
+            SetActiveWithoutRenderer(true);
 
-            Transform.position = NoteHelper.GetTouchAreaPosition(SensorPos);
-            SetFansPosition(0.4f);
-            RendererState = RendererStatus.Off;
+            NoteHelper.Sorting.SetPosition(Transform, NoteHelper.GetTouchAreaPosition(SensorPos));
+            SetFansPosition(TouchFanStartDistance);
 
             for (var i = 0; i < 4; i++)
             {
-                _fanRenderers[i].sortingOrder = SortOrder - (_fanSpriteSortOrder + i);
+                NoteHelper.Sorting.Apply(_fanRenderers[i], NoteHelper.Sorting.NoteLayer.Touch, SortOrder - (_fanSpriteSortOrder + i));
             }
-            _pointRenderer.sortingOrder = SortOrder - _pointBorderSortOrder;
-            _borderRenderer.sortingOrder = SortOrder - _borderSortOrder;
-            _borderMask.frontSortingOrder = SortOrder - _borderSortOrder;
-            _borderMask.backSortingOrder = SortOrder - _borderSortOrder - 1;
+            NoteHelper.Sorting.Apply(_pointRenderer, NoteHelper.Sorting.NoteLayer.Touch, SortOrder - _pointBorderSortOrder);
+            _borderRenderer.SortingLayerName = "Default";
+            _borderRenderer.SortingOrder = 0;
+            NoteHelper.Sorting.SetLocalZPosition(_borderObject.transform, NoteHelper.Sorting.GetZIndex(NoteHelper.Sorting.NoteLayer.TouchHoldBorder, SortOrder - _borderSortOrder));
 
             State = NoteStatus.Inited;
         }
-        void End()
+        private void End()
         {
             if (IsEnded)
             {
@@ -315,7 +199,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
 
             State = NoteStatus.End;
-            _multTouchHandler.Unregister(SensorPos);
+            _multTouchHandler.Unregister(SensorPos, this);
             BodyGroupInfo?.UnregisterTrigger(InstanceID);
             BodyGroupInfo?.Exit();
             if (!IsMine)
@@ -336,9 +220,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 IsEX = IsEX,
                 Diff = JudgeDiff,
             };
-            //_pointObject.SetActive(false);
             SetActive(false);
-            RendererState = RendererStatus.Off;
 
             ObjectCounter.ReportResult(this, result);
             if (!IsJudged)
@@ -380,7 +262,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     {
                         _fanRenderers[i].sprite = skin.Fans_Break_Mine[i];
                     }
-                    _borderRenderer.sprite = skin.Boader_Break_Mine; // TouchHold Border
+                    _borderRenderer.Sprite = skin.Boader_Break_Mine; // TouchHold Border
                     _pointRenderer.sprite = skin.Point_Break_Mine;
                     board_On = skin.Boader_Break_Mine;
                     SetFansMaterial(BreakMaterial);
@@ -391,7 +273,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     {
                         _fanRenderers[i].sprite = skin.Fans_Mine[i];
                     }
-                    _borderRenderer.sprite = skin.Boader_Mine; // TouchHold Border
+                    _borderRenderer.Sprite = skin.Boader_Mine; // TouchHold Border
                     _pointRenderer.sprite = skin.Point_Mine;
                     board_On = skin.Boader_Mine;
                 }
@@ -404,7 +286,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     {
                         _fanRenderers[i].sprite = skin.Fans_Break[i];
                     }
-                    _borderRenderer.sprite = skin.Boader_Break; // TouchHold Border
+                    _borderRenderer.Sprite = skin.Boader_Break; // TouchHold Border
                     _pointRenderer.sprite = skin.Point_Break;
                     board_On = skin.Boader_Break;
                     SetFansMaterial(BreakMaterial);
@@ -415,7 +297,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     {
                         _fanRenderers[i].sprite = skin.Fans[i];
                     }
-                    _borderRenderer.sprite = skin.Boader; // TouchHold Border
+                    _borderRenderer.Sprite = skin.Boader; // TouchHold Border
                     if (IsEach)
                     {
                         _pointRenderer.sprite = skin.Point_Each;
@@ -484,18 +366,20 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         {
             using (UnityProfiler.Create("TouchHoldDrop.OnUpdate"))
             {
-                var timing = NoteTimeline.TouchTiming(ThisFrameSec, Timing, AlphaNoteType, AlphaStateEach, IsBreak, IsMine, Speed);
+                var approaching = ThisFrameSec < Timing;
+                var visualTiming = Math.Abs(Speed) <= MajdataCore.AlphaVisualTiming.Epsilon ? 0f :
+                    Math.Sign(Speed) * NoteTimeline.VisualTime(ThisFrameSec, Timing, AlphaNoteType, AlphaStateEach, IsBreak, IsMine);
+                var timing = approaching ? -Mathf.Abs(visualTiming) : 0f;
 
-                if ((HasAlphaSV || NoteTimeline.HasHSFor(AlphaNoteType, Timing, AlphaStateEach, IsBreak, IsMine)) && State > NoteStatus.Inited && ThisFrameSec < Timing)
+                if ((HasAlphaSV || NoteTimeline.HasHSFor(AlphaNoteType, Timing, AlphaStateEach, IsBreak, IsMine)) && State > NoteStatus.Inited && approaching)
                 {
-                    State = -timing < moveDuration ? NoteStatus.Running : NoteStatus.Scaling;
+                    if (State != NoteStatus.Running || -timing >= moveDuration)
+                        State = NoteStatus.Scaling;
                     var visible = -timing < wholeDuration;
-                    RendererState = visible ? RendererStatus.On : RendererStatus.Off;
                     SetPointActive(visible); SetFanActive(visible);
                     if (!visible) SetFansColor(Color.clear);
                     if (State == NoteStatus.Scaling) SetFansPosition(.4f);
                     SetBorderActive(false);
-                    _borderMask.enabled = false;
                 }
 
                 switch (State)
@@ -503,10 +387,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     case NoteStatus.Inited:
                         if (-timing < wholeDuration)
                         {
-                            if (!IsFake) _multTouchHandler.Register(SensorPos, IsEach, IsBreak);
+                            if (!IsFake) _multTouchHandler.Register(SensorPos, this);
                             SetPointActive(true);
                             SetFanActive(true);
-                            RendererState = RendererStatus.On;
                             State = NoteStatus.Scaling;
                             goto case NoteStatus.Scaling;
                         }
@@ -528,33 +411,40 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     case NoteStatus.Running:
                         {
                             var pow = -Mathf.Exp(8 * (timing * (HasAlphaSV ? .4f : .43f) / moveDuration) - 0.85f) + 0.42f;
-                            var distance = Mathf.Clamp(pow, 0f, 0.4f);
+                            var distance = Mathf.Clamp(pow * TouchFadeInRatio, 0f, TouchFanStartDistance);
                             if (float.IsNaN(distance))
+                            {
                                 distance = 0f;
-                            if (timing >= 0)
+                            }
+                            if (!approaching)
                             {
                                 var _pow = -Mathf.Exp(-0.85f) + 0.42f;
-                                var _distance = Mathf.Clamp(_pow, 0f, 0.4f);
+                                var _distance = Mathf.Clamp(_pow * TouchFadeInRatio, 0f, TouchFanStartDistance);
                                 SetFansPosition(_distance);
                                 SetBorderActive(true);
-                                _borderMask.enabled = true;
                                 State = NoteStatus.Arrived;
                                 goto case NoteStatus.Arrived;
                             }
                             else
+                            {
                                 SetFansPosition(distance);
+                            }
                         }
                         return;
                     case NoteStatus.Arrived:
                         {
-                            // Touchhold filling represents real hold duration, independent of SV.
-                            var value = 0.91f * (1 - (Length - GetTimeSpanToArriveTiming()) / Length);
-                            var alpha = value.Clamp(0, 1f);
-                            _borderMask.alphaCutoff = alpha;
+                            UpdateProgressRing(visualTiming);
                         }
                         return;
                 }
             }
+        }
+        void UpdateProgressRing(float visualTiming)
+        {
+            var color = _borderRenderer.Color;
+            color.a = NoteTimeline.Alpha(AlphaNoteType, Timing, ThisFrameSec, AlphaStateEach, IsBreak, IsMine);
+            _borderRenderer.Color = color;
+            SetBorderProgress(Length > 0 ? Mathf.Clamp01(visualTiming / Length) : 0);
         }
         void RegisterGrade()
         {
@@ -565,7 +455,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 GroupInfo.RegisterResult(JudgeResult);
             }
         }
-        void TooLateCheck()
+        private void TooLateCheck()
         {
             // Too late check
             if (IsEnded || IsJudged)
@@ -600,7 +490,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 NoteManager.NextTouch(QueueInfo);
             }
         }
-        void MineHeadCheck()
+        private void MineHeadCheck()
         {
             if (!IsMine || IsEnded || !IsInited || IsJudged)
             {
@@ -616,7 +506,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 _lastHoldState = HOLD_STATE_PRESSED;
             }
         }
-        void HeadCheck()
+        private void HeadCheck()
         {
             if (IsEnded || !IsInited || IsJudged || AutoplayMode == AutoplayModeOption.Enable)
             {
@@ -677,7 +567,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 }
             }
         }
-        void MineBodyCheck()
+        private void MineBodyCheck()
         {
             if (!IsMine)
             {
@@ -695,7 +585,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 End();
             }
         }
-        void BodyCheck()
+        private void BodyCheck()
         {
             if (IsMine)
             {
@@ -762,7 +652,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 _lastHoldState = HOLD_STATE_RELEASED;
             }
         }
-        void ForceEndCheck()
+        private void ForceEndCheck()
         {
             if (!IsJudged || IsEnded)
             {
@@ -782,105 +672,93 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 return;
             }
+            SetActiveWithRenderer(state);
+        }
+        private void SetActiveWithoutRenderer(bool state)
+        {
+            base.SetActive(state);
+        }
+        private void SetActiveWithRenderer(bool state)
+        {
             base.SetActive(state);
             SetFanActive(state);
             SetBorderActive(state);
             SetPointActive(state);
-            Active = state;
         }
-        void SetFanActive(bool state)
+        private void SetFanActive(bool state)
         {
-            switch (state)
+            for (var i = 0; i < _fanRenderers.Length; i++)
             {
-                case true:
-                    foreach (var fanObj in _fans.AsSpan())
-                    {
-                        fanObj.layer = MajEnv.DEFAULT_LAYER;
-                    }
-                    break;
-                case false:
-                    foreach (var fanObj in _fans.AsSpan())
-                    {
-                        fanObj.layer = MajEnv.HIDDEN_LAYER;
-                    }
-                    break;
+                _fanRenderers[i].enabled = state;
             }
         }
-        void SetPointActive(bool state)
+        private void SetPointActive(bool state)
         {
-            switch (state)
-            {
-                case true:
-                    _pointObject.layer = MajEnv.DEFAULT_LAYER;
-                    break;
-                case false:
-                    _pointObject.layer = MajEnv.HIDDEN_LAYER;
-                    break;
-            }
+            _pointRenderer.enabled = state;
         }
-        void SetBorderActive(bool state)
+        private void SetBorderActive(bool state)
         {
-            switch (state)
-            {
-                case true:
-                    _borderObject.layer = MajEnv.DEFAULT_LAYER;
-                    break;
-                case false:
-                    _borderObject.layer = MajEnv.HIDDEN_LAYER;
-                    break;
-            }
+            _borderRenderer.enabled = state;
         }
 
-        void SetFansPosition(in float distance)
+        private void SetFansPosition(in float distance)
         {
             for (var i = 0; i < 4; i++)
             {
                 var pos = (0.226f + distance) * GetAngle(i);
+                pos.z = _fanTransforms[i].localPosition.z;
                 _fanTransforms[i].localPosition = pos;
             }
         }
-        void PlayHoldEffect()
+        private void PlayHoldEffect()
         {
             //var r = MajInstances.AudioManager.GetSFX("touch_Hold_riser.wav");
             //MajDebug.Log($"IsPlaying:{r.IsPlaying}\nCurrent second: {r.CurrentSec}s");
             if (_lastHoldState != HOLD_STATE_PRESSED)
             {
                 EffectManager.PlayHoldEffect(SensorPos, JudgeResult);
-                _borderRenderer.sprite = board_On;
+                _borderRenderer.Sprite = board_On;
                 if (_lastHoldState < HOLD_STATE_RELEASED)
                 {
                     SetFansMaterial(DefaultMaterial);
                 }
             }
         }
-        void StopHoldEffect()
+        private void StopHoldEffect()
         {
             if (_lastHoldState != HOLD_STATE_RELEASED)
             {
                 EffectManager.ResetHoldEffect(SensorPos);
-                _borderRenderer.sprite = board_Off;
+                _borderRenderer.Sprite = board_Off;
                 if (_lastHoldState < HOLD_STATE_RELEASED)
                 {
                     SetFansMaterial(DefaultMaterial);
                 }
             }
         }
-        Vector3 GetAngle(int index)
+        private Vector3 GetAngle(int index)
         {
             var angle = Mathf.PI / 4 + index * (Mathf.PI / 2);
             return new Vector3(Mathf.Sin(angle), Mathf.Cos(angle));
         }
-        void SetFansColor(Color color)
+        private void SetFansColor(Color color)
         {
             foreach (var fan in _fanRenderers.AsSpan())
                 fan.color = color;
         }
-        void SetFansMaterial(Material material)
+        private void SetFansMaterial(Material material)
         {
             for (var i = 0; i < 4; i++)
             {
                 _fanRenderers[i].sharedMaterial = material;
             }
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void SetBorderProgress(float progress)
+        {
+            _borderRenderer.GetPropertyBlock(_borderMpb);
+            _borderMpb.SetFloat(s_ProgressPropertyId, progress);
+            _borderRenderer.SetPropertyBlock(_borderMpb);
         }
         protected override void PlaySFX()
         {
@@ -898,6 +776,85 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
         }
 
-        RendererStatus _rendererState = RendererStatus.Off;
+        #region Autoplay Implementation
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        protected override void Autoplay()
+        {
+            switch (AutoplayMode)
+            {
+                case AutoplayModeOption.Enable:
+                    if (!IsAutoplay)
+                    {
+                        return;
+                    }
+                    else if (IsJudged)
+                    {
+                        if (GetRemainingTime() == 0)
+                        {
+                            End();
+                        }
+                        return;
+                    }
+                    if (GetTimeSpanToJudgeTiming() >= -0.016667f)
+                    {
+                        var autoplayGrade = AutoplayGrade;
+                        if (((int)autoplayGrade).InRange(0, 14))
+                        {
+                            JudgeResult = autoplayGrade;
+                        }
+                        else
+                        {
+                            JudgeResult = (JudgeGrade)Randomizer.Next(0, 15);
+                        }
+                        ConvertJudgeGrade(ref JudgeResult);
+                        IsJudged = true;
+                        JudgeDiff = JudgeResult switch
+                        {
+                            < JudgeGrade.Perfect => 1,
+                            > JudgeGrade.Perfect => -1,
+                            _ => 0
+                        };
+                        PlayJudgeSFX(new NoteJudgeResult()
+                        {
+                            Grade = JudgeResult,
+                            IsBreak = IsBreak,
+                            IsEX = IsEX,
+                            IsMine = IsMine,
+                            Diff = JudgeDiff
+                        });
+                        _lastHeadState = HOLD_HEAD_STATE_JUDGED_AND_NOT_FEEDBACK;
+                    }
+                    break;
+                case AutoplayModeOption.DJAuto_TouchPanel_First:
+                case AutoplayModeOption.DJAuto_ButtonRing_First:
+                    DJAutoplay();
+                    break;
+            }
+
+        }
+        private void DJAutoplay()
+        {
+            if (!IsAutoplay || IsEnded)
+            {
+                return;
+            }
+            else if (IsJudged)
+            {
+                NoteManager.SimulateSensorPress(SensorPos);
+                return;
+            }
+            else if (!NoteManager.IsCurrentNoteJudgeable(QueueInfo))
+            {
+                return;
+            }
+            else if (GetTimeSpanToArriveTiming() < -FRAME_LENGTH_SEC)
+            {
+                return;
+            }
+            NoteManager.SimulateSensorClick(SensorPos);
+        }
+
+        #endregion
     }
 }

@@ -34,6 +34,13 @@ namespace MajdataPlay.Alpha { public static class NoteSkinLibrary
     internal const float ViewTapWidth = 1.22f;
     internal const float ViewStarWidth = 1.26f;
 
+    internal static float ViewHeadWidth(string type, bool isDouble = false) => type switch
+    {
+        "tap" => ViewTapWidth,
+        "star" => isDouble ? ViewTapWidth : ViewStarWidth,
+        _ => 0f
+    };
+
     /// <summary>
     /// Points the library at the folder holding the chart being played. Switching
     /// charts drops everything loaded for the previous one.

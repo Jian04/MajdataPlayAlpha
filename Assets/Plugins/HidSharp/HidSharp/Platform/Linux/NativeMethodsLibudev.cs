@@ -16,6 +16,8 @@
 #endregion
 
 using System;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace HidSharp.Platform.Linux
 {
@@ -53,44 +55,44 @@ namespace HidSharp.Platform.Linux
         }
 
         public abstract IntPtr udev_new();
-        
+
         public abstract IntPtr udev_ref(IntPtr udev);
-        
-        public abstract void udev_unref(IntPtr udev);
-        
+
+        public abstract IntPtr udev_unref(IntPtr udev);
+
         public abstract IntPtr udev_monitor_new_from_netlink(IntPtr udev, string name);
-        
-        public abstract void udev_monitor_unref(IntPtr monitor);
-        
+
+        public abstract IntPtr udev_monitor_unref(IntPtr monitor);
+
         public abstract int udev_monitor_filter_add_match_subsystem_devtype(IntPtr monitor, string subsystem, string devtype);
-        
+
         public abstract int udev_monitor_enable_receiving(IntPtr monitor);
-        
+
         public abstract int udev_monitor_get_fd(IntPtr monitor);
-        
+
         public abstract IntPtr udev_monitor_receive_device(IntPtr monitor);
-        
+
         public abstract IntPtr udev_enumerate_new(IntPtr udev);
-        
+
         public abstract IntPtr udev_enumerate_ref(IntPtr enumerate);
-        
-        public abstract void udev_enumerate_unref(IntPtr enumerate);
-        
+
+        public abstract IntPtr udev_enumerate_unref(IntPtr enumerate);
+
         public abstract int udev_enumerate_add_match_subsystem(IntPtr enumerate, string subsystem);
-        
+
         public abstract int udev_enumerate_scan_devices(IntPtr enumerate);
-        
+
         public abstract IntPtr udev_enumerate_get_list_entry(IntPtr enumerate);
-        
+
         public abstract IntPtr udev_list_entry_get_next(IntPtr entry);
 
         public abstract string udev_list_entry_get_name(IntPtr entry);
-        
+
         public abstract IntPtr udev_device_new_from_syspath(IntPtr udev, string syspath);
 
         public abstract IntPtr udev_device_ref(IntPtr device);
 
-        public abstract void udev_device_unref(IntPtr device);
+        public abstract IntPtr udev_device_unref(IntPtr device);
 
         public abstract string udev_device_get_devnode(IntPtr device);
 
@@ -99,5 +101,43 @@ namespace HidSharp.Platform.Linux
         public abstract string udev_device_get_sysattr_value(IntPtr device, string sysattr);
 
         public abstract int udev_device_get_is_initialized(IntPtr device);
+
+        #region UTF-8 marshaling helpers
+        // libudev hands out 'const char *' values that point into memory it owns: for example
+        // udev_list_entry_get_name() returns a pointer into the udev_enumerate object, and
+        // udev_device_get_devnode()/udev_device_get_sysattr_value() point into the udev_device.
+        // ICustomMarshaler ([MarshalAs(UnmanagedType.CustomMarshaler)] and [return: MarshalAs(...)])
+        // must not be used for this interop. The IL2CPP runtime mishandles the native memory
+        // lifetime of custom marshalers and releases pointers the native library still owns, which
+        // corrupts libudev's heap and surfaces as a double free inside udev_enumerate_unref
+        // (MajdataPlay#315 / Unity IN-151285). Marshal UTF-8 explicitly instead, and only ever free
+        // buffers that managed code allocated itself.
+        internal static IntPtr Utf8Alloc(string str)
+        {
+            if (str == null) { return IntPtr.Zero; }
+
+            var bytes = Encoding.UTF8.GetBytes(str);
+            var ptr = Marshal.AllocHGlobal(bytes.Length + 1);
+            Marshal.Copy(bytes, 0, ptr, bytes.Length);
+            Marshal.WriteByte(ptr, bytes.Length, 0);
+            return ptr;
+        }
+
+        internal static void Utf8Free(IntPtr ptr)
+        {
+            if (IntPtr.Zero != ptr) { Marshal.FreeHGlobal(ptr); }
+        }
+
+        internal static string Utf8ToString(IntPtr ptr)
+        {
+            if (IntPtr.Zero == ptr) { return null; }
+
+            int length;
+            for (length = 0; Marshal.ReadByte(ptr, length) != 0; length++) ;
+            var bytes = new byte[length];
+            Marshal.Copy(ptr, bytes, 0, length);
+            return Encoding.UTF8.GetString(bytes);
+        }
+        #endregion
     }
 }

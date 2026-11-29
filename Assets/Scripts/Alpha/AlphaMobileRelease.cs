@@ -43,20 +43,21 @@ namespace MajdataPlay.Editor
             var architectures=PlayerSettings.Android.targetArchitectures;
             var customKey=PlayerSettings.Android.useCustomKeystore;
             var api=PlayerSettings.Android.targetSdkVersion;
+            var minApi=PlayerSettings.Android.minSdkVersion;
             var perCpu=PlayerSettings.Android.buildApkPerCpuArchitecture;
             var bundle=EditorUserBuildSettings.buildAppBundle;
-            var version=PlayerSettings.bundleVersion;
             var versionCode=PlayerSettings.Android.bundleVersionCode;
             var export=EditorUserBuildSettings.exportAsGoogleAndroidProject;
             try
             {
-                PlayerSettings.bundleVersion=Alpha.AlphaVersion.Name;
+                // MajPlay reads Application.version as strict SemVer at startup.
                 PlayerSettings.SetApplicationIdentifier(target,"net.majdata.majdataplayalpha");
-                PlayerSettings.Android.bundleVersionCode=61;
+                PlayerSettings.Android.bundleVersionCode=62;
                 PlayerSettings.SetScriptingBackend(target,ScriptingImplementation.IL2CPP);
                 PlayerSettings.Android.targetArchitectures=AndroidArchitecture.ARM64;
                 PlayerSettings.Android.useCustomKeystore=false;
                 PlayerSettings.Android.targetSdkVersion=AndroidSdkVersions.AndroidApiLevelAuto;
+                PlayerSettings.Android.minSdkVersion=AndroidSdkVersions.AndroidApiLevel26;
                 PlayerSettings.Android.buildApkPerCpuArchitecture=false;
                 EditorUserBuildSettings.buildAppBundle=false;
                 EditorUserBuildSettings.exportAsGoogleAndroidProject=true;
@@ -74,10 +75,10 @@ namespace MajdataPlay.Editor
                 PlayerSettings.Android.targetArchitectures=architectures;
                 PlayerSettings.Android.useCustomKeystore=customKey;
                 PlayerSettings.Android.targetSdkVersion=api;
+                PlayerSettings.Android.minSdkVersion=minApi;
                 PlayerSettings.Android.buildApkPerCpuArchitecture=perCpu;
                 EditorUserBuildSettings.buildAppBundle=bundle;
                 EditorUserBuildSettings.exportAsGoogleAndroidProject=export;
-                PlayerSettings.bundleVersion=version;
                 PlayerSettings.Android.bundleVersionCode=versionCode;
             }
         }
@@ -100,9 +101,9 @@ namespace MajdataPlay.Editor
             try
             {
                 // Apple's bundle version must be numeric. The in-game version
-                // remains alpha.0.6.1 through AlphaVersion.Name.
-                PlayerSettings.bundleVersion = "0.6.1";
-                PlayerSettings.iOS.buildNumber = "61";
+                // remains alpha.0.6.2 through AlphaVersion.Name.
+                PlayerSettings.bundleVersion = "0.6.2";
+                PlayerSettings.iOS.buildNumber = "62";
                 PlayerSettings.SetApplicationIdentifier(target, "net.majdata.majdataplayalpha");
                 PlayerSettings.SetScriptingBackend(target, ScriptingImplementation.IL2CPP);
                 PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;

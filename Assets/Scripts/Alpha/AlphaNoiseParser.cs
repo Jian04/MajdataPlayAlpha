@@ -33,7 +33,7 @@ namespace MajdataPlay.Alpha
         {
             float speed=7.5f;
 #if UNITY_5_3_OR_NEWER
-            speed=MajEnv.Settings?.Game.TouchSpeed ?? speed;
+            speed=MajEnv.UserSettings.Game.TouchSpeed;
 #endif
             return Math.Abs(speed * hs) <= AlphaVisualTiming.Epsilon ? 0 : AlphaVisualTiming.GetTouchMotionDuration(speed * hs);
         }

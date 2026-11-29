@@ -1,5 +1,6 @@
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
+using MajdataPlay.Alpha;
 using MajdataPlay.Editor;
 using MajdataPlay.IO;
 using MajdataPlay.Numerics;
@@ -79,7 +80,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         const string SENSOR_OUT_OF_RANGE = "Sensor index requested by Note is out of range";
         const string BUTTON_IS_NULL = "Button index requested by Note is null";
         const string BUTTON_OUT_OF_RANGE = "Button index requested by Note is out of range";
-        readonly bool USERSETTING_IS_AUTOPLAY = (MajEnv.Settings?.Mod.AutoPlay ?? AutoplayModeOption.Disable) != AutoplayModeOption.Disable;
+        readonly bool USERSETTING_IS_AUTOPLAY = (MajEnv.SystemSettings?.Mod.AutoPlay ?? AutoplayModeOption.Disable) != AutoplayModeOption.Disable;
 
         void Awake()
         {
@@ -312,27 +313,31 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             var sensorClickedCount = InputManager.SensorClickedCountInThisFrame;
             for (var i = 0; i < 8; i++)
             {
-                _btnStatusInPreviousFrame[i] = previousButtonStatus[i];
-                _btnStatusInThisFrame[i] = currentButtonStatus[i];
+                var blocked = MajdataPlay.Alpha.AlphaNoiseInputGate.IsBlocked((SensorArea)i);
+                _btnStatusInPreviousFrame[i] = blocked ? SwitchStatus.Off : previousButtonStatus[i];
+                _btnStatusInThisFrame[i] = blocked ? SwitchStatus.Off : currentButtonStatus[i];
 
-                _isBtnClickedInThisFrame[i] = btnClickedCount[i] != 0;
-                _btnClickedCountInThisFrame[i] = btnClickedCount[i];
+                var movedOntoPress = AlphaJudgementTransform.DidButtonMove(i) && currentButtonStatus[i] == SwitchStatus.On;
+                _btnClickedCountInThisFrame[i] = blocked ? 0 : Math.Max(btnClickedCount[i], movedOntoPress ? 1 : 0);
+                _isBtnClickedInThisFrame[i] = _btnClickedCountInThisFrame[i] != 0;
             }
             for (var i = 0; i < 33; i++)
             {
                 _sensorStatusInPreviousFrame[i] = previousSensorStatus[i];
                 _sensorStatusInThisFrame[i] = currentSensorStatus[i];
 
-                _isSensorClickedInThisFrame[i] = sensorClickedCount[i] != 0;
-                _sensorClickedCountInThisFrame[i] = sensorClickedCount[i];
+                var movedOntoPress = AlphaJudgementTransform.DidSensorMove(i) && currentSensorStatus[i] == SwitchStatus.On;
+                _sensorClickedCountInThisFrame[i] = Math.Max(sensorClickedCount[i], movedOntoPress ? 1 : 0);
+                _isSensorClickedInThisFrame[i] = _sensorClickedCountInThisFrame[i] != 0;
             }
 #else
             for (var i = 0; i < 8; i++)
             {
-                _btnStatusInPreviousFrame[i] = previousButtonStatus[i];
-                _btnStatusInThisFrame[i] = currentButtonStatus[i];
-                _isBtnClickedInThisFrame[i] = _btnStatusInPreviousFrame[i] == SwitchStatus.Off &&
-                                              _btnStatusInThisFrame[i] == SwitchStatus.On;
+                var blocked = MajdataPlay.Alpha.AlphaNoiseInputGate.IsBlocked((SensorArea)i);
+                _btnStatusInPreviousFrame[i] = blocked ? SwitchStatus.Off : previousButtonStatus[i];
+                _btnStatusInThisFrame[i] = blocked ? SwitchStatus.Off : currentButtonStatus[i];
+                _isBtnClickedInThisFrame[i] = _btnStatusInThisFrame[i] == SwitchStatus.On &&
+                    (_btnStatusInPreviousFrame[i] == SwitchStatus.Off || AlphaJudgementTransform.DidButtonMove(i));
             }
             for (var i = 0; i < 33; i++)
             {
@@ -342,8 +347,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 {
                     _sensorStatusInThisFrame[i] |= _btnStatusInThisFrame[i];
                 }
-                _isSensorClickedInThisFrame[i] = _sensorStatusInPreviousFrame[i] == SwitchStatus.Off &&
-                                                 _sensorStatusInThisFrame[i] == SwitchStatus.On;
+                var movedOntoPress = AlphaJudgementTransform.DidSensorMove(i) && currentSensorStatus[i] == SwitchStatus.On;
+                if (_isUseButtonRingForTouch && i < 8)
+                    movedOntoPress |= AlphaJudgementTransform.DidButtonMove(i) && currentButtonStatus[i] == SwitchStatus.On;
+                _isSensorClickedInThisFrame[i] = _sensorStatusInThisFrame[i] == SwitchStatus.On &&
+                    (_sensorStatusInPreviousFrame[i] == SwitchStatus.Off || movedOntoPress);
             }
 #endif
         }
@@ -351,7 +359,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         {
             for (var i = 0; i < 8; i++)
             {
-                var btnState = _btnStatusInNextFrame[i];
+                var btnState = MajdataPlay.Alpha.AlphaNoiseInputGate.IsBlocked((SensorArea)i)
+                    ? SwitchStatus.Off : _btnStatusInNextFrame[i];
                 
                 _btnStatusInPreviousFrame[i] = _btnStatusInThisFrame[i];
                 _btnStatusInThisFrame[i] = btnState;

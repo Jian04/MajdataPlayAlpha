@@ -1,6 +1,4 @@
-﻿using LibUsbDotNet;
-using LibUsbDotNet.Main;
-using MajdataPlay.Diagnostics;
+﻿using MajdataPlay.Diagnostics;
 using MajdataPlay.Settings;
 using System;
 using System.Collections.Generic;
@@ -24,6 +22,11 @@ namespace MajdataPlay.IO
         const int DAO_HID_VID = 3727;
         const int NOV_USB_PID = 0x3003;
         const int NOV_USB_VID = 0x3356;
+        const int FL_USB_PID = 0x0103;
+        const int FL_USB_VID = 0x227D;
+        const int NPRO_USB_1P_PID = 0x5751;
+        const int NPRO_USB_2P_PID = 0x5752;
+        const int NPRO_USB_VID = 0x2E3C;
         const int GENERAL_HID_1P_PID = 33;
         const int GENERAL_HID_1P_VID = 3235;
         const int GENERAL_HID_2P_PID = 33;
@@ -51,9 +54,11 @@ namespace MajdataPlay.IO
             }
             var hidDevices = HidHelper.Devices;
 #if UNITY_STANDALONE_WIN
-            var usbDevices = UsbDevice.AllDevices;
+            // 独占触摸只走 WinUSB，只有绑定到 winusb.sys 的设备才可用
+            var hasNovUsbDevice = HasWinUsbDevice(NOV_USB_VID, NOV_USB_PID) ||
+                                  HasWinUsbDevice(FL_USB_VID, FL_USB_PID);
 #else
-            var usbDevices = Array.Empty<UsbRegistry>();
+            var hasNovUsbDevice = false;
 #endif
 #if ENABLE_IL2CPP
             var serialPorts = "NotSupported";
@@ -61,24 +66,31 @@ namespace MajdataPlay.IO
             var serialPorts = DeviceList.Local.GetSerialDevices();
 #endif
 
-            var ioSettings = MajEnv.Settings.IO;
-            var playerIndex = ioSettings.InputDevice.Player;
+            var ioSettings = MajEnv.SystemSettings.IO;
+            var playerIndex = ioSettings.Player;
             var buttonRingSettings = ioSettings.InputDevice.ButtonRing;
             var touchPanelSettings = ioSettings.InputDevice.TouchPanel;
             var ledDeviceSettings = ioSettings.OutputDevice.Led;
             var userManufacturer = ioSettings.Manufacturer;
             var userButtonRingType = buttonRingSettings.Type;
+#if UNITY_STANDALONE_WIN
+            var hasNproUsbDevice = HasWinUsbDevice(NPRO_USB_VID, playerIndex == 1 ? NPRO_USB_1P_PID : NPRO_USB_2P_PID);
+#else
+            var hasNproUsbDevice = false;
+#endif
 
             var manufacturer = DeviceManufacturerOption.General;
             var buttonRingType = userButtonRingType ?? ButtonRingDeviceOption.Keyboard;
 
-            MajDebug.LogInfo($"All available USB devices:\n{string.Join('\n', usbDevices.Select(x => $"{x.FullName} (VID {x.Vid}, PID {x.Pid})"))}");
+            MajDebug.LogInfo($"Nov USB device present: {hasNovUsbDevice}");
+            MajDebug.LogInfo($"NPro USB device present: {hasNproUsbDevice}");
             MajDebug.LogInfo($"All available HID devices:\n{string.Join('\n', hidDevices)}");
             MajDebug.LogInfo($"All available serial ports:\n{string.Join('\n', serialPorts)}");
 
             try
             {
-                if (userButtonRingType is not null && buttonRingType == ButtonRingDeviceOption.Keyboard)
+                if (userButtonRingType is not null && buttonRingType == ButtonRingDeviceOption.Keyboard &&
+                    userManufacturer != DeviceManufacturerOption.Yuan)
                 {
                     manufacturer = DeviceManufacturerOption.General;
 
@@ -96,7 +108,7 @@ namespace MajdataPlay.IO
                     LedDeviceSerialConnInfo = new()
                     {
 #if UNITY_STANDALONE_WIN
-                        PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 3 : 4)),
+                        PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 21 : 22)),
 #else
                         PortName = ledDeviceSettings.SerialPortOptions.Port ?? WinSerialPortToLinuxPortName((playerIndex == 1 ? 21 : 22)),
 #endif
@@ -111,7 +123,7 @@ namespace MajdataPlay.IO
                     switch (manufacturer)
                     {
                         case DeviceManufacturerOption.General:
-                            buttonRingType = ButtonRingDeviceOption.HID;
+                            buttonRingType = userButtonRingType ?? ButtonRingDeviceOption.HID;
                             TouchPanelSerialConnInfo = new()
                             {
 #if UNITY_STANDALONE_WIN
@@ -132,7 +144,7 @@ namespace MajdataPlay.IO
                             LedDeviceSerialConnInfo = new()
                             {
 #if UNITY_STANDALONE_WIN
-                                PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 3 : 4)),
+                                PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 21 : 22)),
 #else
                                 PortName = ledDeviceSettings.SerialPortOptions.Port ?? WinSerialPortToLinuxPortName((playerIndex == 1 ? 21 : 22)),
 #endif
@@ -140,7 +152,7 @@ namespace MajdataPlay.IO
                             };
                             break;
                         case DeviceManufacturerOption.Yuan:
-                            buttonRingType = ButtonRingDeviceOption.HID;
+                            buttonRingType = userButtonRingType ?? ButtonRingDeviceOption.HID;
                             TouchPanelSerialConnInfo = new()
                             {
 #if UNITY_STANDALONE_WIN
@@ -161,7 +173,7 @@ namespace MajdataPlay.IO
                             LedDeviceSerialConnInfo = new()
                             {
 #if UNITY_STANDALONE_WIN
-                                PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 3 : 4)),
+                                PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 21 : 22)),
 #else
                                 PortName = ledDeviceSettings.SerialPortOptions.Port ?? WinSerialPortToLinuxPortName((playerIndex == 1 ? 21 : 22)),
 #endif
@@ -169,7 +181,7 @@ namespace MajdataPlay.IO
                             };
                             break;
                         case DeviceManufacturerOption.Dao:
-                            buttonRingType = ButtonRingDeviceOption.HID;
+                            buttonRingType = userButtonRingType ?? ButtonRingDeviceOption.HID;
                             ButtonRingHidConnInfo = new()
                             {
                                 DeviceName = buttonRingSettings.HidOptions.DeviceName ?? string.Empty,
@@ -188,7 +200,7 @@ namespace MajdataPlay.IO
                             };
                             break;
                         case DeviceManufacturerOption.Nov:
-                            buttonRingType = ButtonRingDeviceOption.Keyboard;
+                            buttonRingType = userButtonRingType ?? ButtonRingDeviceOption.Keyboard;
                             TouchPanelUsbConnInfo = new()
                             {
                                 DeviceName = touchPanelSettings.UsbOptions.DeviceName ?? string.Empty,
@@ -198,18 +210,31 @@ namespace MajdataPlay.IO
                                 Interface = 1,
                                 PacketSize = 64
                             };
+                            ButtonRingHidConnInfo = new()
+                            {
+                                DeviceName = buttonRingSettings.HidOptions.DeviceName ?? string.Empty,
+                                ProductId = buttonRingSettings.HidOptions.ProductId ?? (playerIndex == 1 ? GENERAL_HID_1P_PID : GENERAL_HID_2P_PID),
+                                VendorId = buttonRingSettings.HidOptions.VendorId ?? (playerIndex == 1 ? GENERAL_HID_1P_VID : GENERAL_HID_2P_VID),
+                                Exclusice = buttonRingSettings.HidOptions.Exclusice,
+                                OpenPriority = buttonRingSettings.HidOptions.OpenPriority
+                            };
                             LedDeviceSerialConnInfo = new()
                             {
 #if UNITY_STANDALONE_WIN
-                                PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 3 : 4)),
+                                PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 21 : 22)),
 #else
                                 PortName = ledDeviceSettings.SerialPortOptions.Port ?? WinSerialPortToLinuxPortName((playerIndex == 1 ? 21 : 22)),
 #endif
                                 BaudRate = ledDeviceSettings.SerialPortOptions.BaudRate ?? 115200,
                             };
                             break;
+#if UNITY_STANDALONE_WIN
+                        case DeviceManufacturerOption.NPro:
+                            buttonRingType = ButtonRingDeviceOption.HID;
+                            break;
+#endif
                         case DeviceManufacturerOption.Pipe:
-                            buttonRingType = ButtonRingDeviceOption.Pipe;
+                            buttonRingType = userButtonRingType ?? ButtonRingDeviceOption.Pipe;
                             break;
                     }
                 }
@@ -249,43 +274,22 @@ namespace MajdataPlay.IO
 
                         return result;
                     });
-                    var filteredUsbDevices = usbDevices.Where(x =>
+                    if (filteredHidDevices.Count() != 0 || hasNovUsbDevice || hasNproUsbDevice)
                     {
-                        var isNov = x.Pid == novDefaultUsbPID && x.Vid == novDefaultUsbVID;
-                        var result = isNov;
-
-                        return result;
-                    });
-                    if (filteredHidDevices.Count() != 0 || filteredUsbDevices.Count() != 0)
-                    {
-                        var yuanDevices = hidDevices.Where(x => x.ProductID == yuanDefaultHidPID && x.VendorID == yuanDefaultHidVID).ToArray();
-                        if (yuanDevices.Length > 0)
+                        if (hasNproUsbDevice)
+                        {
+                            MajDebug.LogInfo("Manufacturer detect result: NPro");
+                            manufacturer = DeviceManufacturerOption.NPro;
+                            buttonRingType = ButtonRingDeviceOption.HID;
+                        }
+                        else if (hidDevices.Any(x => x.ProductID == yuanDefaultHidPID && x.VendorID == yuanDefaultHidVID))
                         {
                             MajDebug.LogInfo("Manufacturer detect result: Yuan");
                             manufacturer = DeviceManufacturerOption.Yuan;
-                            buttonRingType = ButtonRingDeviceOption.HID;
-                            // The Yuan VID/PID is also used by keyboard-mode controllers. Their
-                            // keyboard HID interface cannot be opened as a raw input stream.
-                            var keyboardInterfaces = 0;
-                            foreach (var device in yuanDevices)
-                            {
-                                try
-                                {
-                                    var usage = device.GetTopLevelUsage();
-                                    if (usage is (uint)HidSharp.Reports.Usage.GenericDesktopKeyboard or
-                                        (uint)HidSharp.Reports.Usage.GenericDesktopKeypad)
-                                        keyboardInterfaces++;
-                                }
-                                catch (NotSupportedException)
-                                {
-                                    // Keep raw HID when the interface usage is unavailable.
-                                }
-                            }
-                            if (keyboardInterfaces == yuanDevices.Length)
-                            {
-                                buttonRingType = ButtonRingDeviceOption.Keyboard;
+                            var yuanDevices = hidDevices.Where(x => x.ProductID == yuanDefaultHidPID && x.VendorID == yuanDefaultHidVID);
+                            buttonRingType = yuanDevices.All(IsKeyboardInterface) ? ButtonRingDeviceOption.Keyboard : ButtonRingDeviceOption.HID;
+                            if (buttonRingType == ButtonRingDeviceOption.Keyboard)
                                 MajDebug.LogInfo("Yuan button ring uses keyboard HID input");
-                            }
                             ButtonRingHidConnInfo = new()
                             {
                                 DeviceName = string.Empty,
@@ -335,7 +339,7 @@ namespace MajdataPlay.IO
                                 OpenPriority = HidOpenPriority.VeryHigh
                             };
                         }
-                        else if (usbDevices.Any(x => x.Pid == novDefaultUsbPID && x.Vid == novDefaultUsbVID))
+                        else if (hasNovUsbDevice)
                         {
                             MajDebug.LogInfo("Manufacturer detect result: Nov");
                             manufacturer = DeviceManufacturerOption.Nov;
@@ -439,6 +443,36 @@ namespace MajdataPlay.IO
             }
 #endif
         }
+#if UNITY_STANDALONE
+        static bool IsKeyboardInterface(HidSharp.HidDevice device)
+        {
+            try
+            {
+                return device.GetTopLevelUsage() is (uint)HidSharp.Reports.Usage.GenericDesktopKeyboard or
+                    (uint)HidSharp.Reports.Usage.GenericDesktopKeypad;
+            }
+            catch (NotSupportedException)
+            {
+                // A missing usage report doesn't identify a keyboard-mode Yuan.
+                return false;
+            }
+        }
+#endif
+
+#if UNITY_STANDALONE_WIN
+        static bool HasWinUsbDevice(int vid, int pid)
+        {
+            try
+            {
+                return WinUsbIo.EnumerateWinUsbInterfaces((ushort)vid, (ushort)pid).Count > 0;
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogWarning($"WinUSB 设备枚举失败 (VID {vid:X4}, PID {pid:X4}): {e.Message}");
+                return false;
+            }
+        }
+#endif
         static string WinSerialPortToLinuxPortName(int port)
         {
             return $"/dev/ttyUSB{port - 1}";

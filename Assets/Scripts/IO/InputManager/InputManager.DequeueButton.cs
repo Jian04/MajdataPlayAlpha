@@ -41,6 +41,8 @@ namespace MajdataPlay.IO
             }
 #endif
 
+            MajdataPlay.Alpha.AlphaJudgementTransform.RemapButtons(newStates);
+
             for (var i = 0; i < 12; i++)
             {
                 var button = buttons[i];

@@ -9,13 +9,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         void UpdateFakeLifetime()
         {
             if (IsEnded) return;
-            // View hides Mine heads at their beat; Fake mines need no later collision window.
-            if (ThisFrameSec < Timing + (IsMine ? 0 : TAP_JUDGE_GOOD_AREA_MSEC / 1000)) return;
+            // Fake Mine heads cross the line with the same lifetime in Auto and DJAuto.
+            if (ThisFrameSec < Timing + TAP_JUDGE_GOOD_AREA_MSEC / 1000) return;
             State = NoteStatus.End;
             _eachLineBinding?.Unbind(this);
             _eachLineBinding = null;
             SetActive(false);
-            RendererState = RendererStatus.Off;
             _notePoolManager.Collect(this);
         }
     }
@@ -29,7 +28,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _eachLineBinding?.Unbind(this);
             _eachLineBinding = null;
             SetActive(false);
-            RendererState = RendererStatus.Off;
             _lastHeadState = HOLD_HEAD_STATE_NOT_JUDGED;
             _lastHoldState = HOLD_STATE_NONE;
             _thisRenderer.sharedMaterial = DefaultMaterial;
@@ -44,7 +42,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             if (ThisFrameSec < Timing + TOUCH_JUDGE_GOOD_AREA_MSEC / 1000) return;
             State = NoteStatus.End;
             SetActive(false);
-            RendererState = RendererStatus.Off;
             _notePoolManager.Collect(this);
         }
     }
@@ -56,7 +53,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             if (ThisFrameSec < Timing + Length + TOUCH_JUDGE_GOOD_AREA_MSEC / 1000) return;
             State = NoteStatus.End;
             SetActive(false);
-            RendererState = RendererStatus.Off;
             _lastHeadState = HOLD_HEAD_STATE_NOT_JUDGED;
             _lastHoldState = HOLD_STATE_NONE;
             _notePoolManager.Collect(this);
@@ -77,6 +73,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         }
         protected void UpdateFakeSlideVisuals()
         {
+            // View's fake TouchSlides leave the track intact until expiry.
+            if (this is ExtendSlideDrop extended && extended.Metadata?.IsAlphaPath == true) return;
             var progress = NoteTimeline.SlideProgress(ThisFrameSec, StartTiming, Length);
             if (this is WifiDrop)
             {

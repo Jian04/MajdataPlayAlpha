@@ -7,7 +7,7 @@ using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.Video;
+using MajdataPlay.FFmpeg;
 
 namespace MajdataPlay.Alpha
 {
@@ -18,9 +18,8 @@ namespace MajdataPlay.Alpha
         {
             internal AudioSampleWrap Audio;
             internal Texture2D Image;
-            internal VideoPlayer Video;
-            internal RenderTexture Target;
-            internal Texture Texture => Image ? Image : Target;
+            internal FFmpegVideoPlayer Video;
+            internal Texture Texture => Image ? Image : (Video ? Video.Texture : null);
         }
         readonly Dictionary<string, Asset> _assets = new(StringComparer.OrdinalIgnoreCase);
         readonly List<AlphaDisplayEvent> _events = new();
@@ -49,25 +48,16 @@ namespace MajdataPlay.Alpha
                         asset.Audio = await Majdata<AudioManager>.Instance.LoadMusicAsync(path, false, true);
                         await UniTask.SwitchToMainThread();
                         if (_disposed) { asset.Audio.Dispose(); return; }
-                        asset.Audio.SetVolume(MajEnv.Settings.Audio.Volume.Track);
+                        asset.Audio.SetVolume(MajEnv.UserSettings.Volume.Track);
                     }
                     else if (System.IO.Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase))
                     {
                         var obj = new GameObject("AlphaPVOverlay"); obj.transform.SetParent(transform, false);
-                        asset.Video = obj.AddComponent<VideoPlayer>();
-                        asset.Video.playOnAwake = false; asset.Video.isLooping = false;
-                        asset.Video.audioOutputMode = VideoAudioOutputMode.None;
-                        asset.Video.source = VideoSource.Url; asset.Video.url = path;
-                        asset.Video.renderMode = VideoRenderMode.RenderTexture;
-                        var failed = false;
-                        asset.Video.errorReceived += (_, error) => { failed = true; Debug.LogWarning("PV 覆盖素材已跳过：" + error); };
-                        asset.Video.Prepare();
-                        var deadline = Time.realtimeSinceStartup + 20;
-                        while (!_disposed && !failed && !asset.Video.isPrepared && Time.realtimeSinceStartup < deadline) await UniTask.Yield();
+                        asset.Video = obj.AddComponent<FFmpegVideoPlayer>();
+                        asset.Video.PlayOnAwake = false;
+                        asset.Video.PreferredDecoderType = (VideoDecoderType)MajEnv.SystemSettings.Decoding.PreferredDecoder;
+                        await asset.Video.PreloadAsync(path).AsUniTask();
                         if (_disposed) return;
-                        if (!asset.Video.isPrepared || failed) throw new IOException("视频解码失败：" + ev.Path);
-                        asset.Target = new RenderTexture(Math.Max(1, (int)asset.Video.width), Math.Max(1, (int)asset.Video.height), 0);
-                        asset.Target.Create(); asset.Video.targetTexture = asset.Target;
                     }
                     else
                     {
@@ -93,7 +83,7 @@ namespace MajdataPlay.Alpha
             if (!_game) return;
             if (!_game.IsStart || _game.State is GamePlayStatus.Blocking or GamePlayStatus.Ended)
             {
-                foreach (var asset in _assets.Values) { if (asset.Audio?.IsPlaying == true) asset.Audio.Pause(); if (asset.Video && asset.Video.isPlaying) asset.Video.Pause(); }
+                foreach (var asset in _assets.Values) { if (asset.Audio?.IsPlaying == true) asset.Audio.Pause(); if (asset.Video && asset.Video.State is VideoPlaybackState.Playing or VideoPlaybackState.Seeking) asset.Video.Pause(); }
                 return;
             }
             var now = _game.ThisFrameSec;
@@ -131,12 +121,8 @@ namespace MajdataPlay.Alpha
                 if (asset?.Video && ev != null)
                 {
                     var elapsed = Math.Max(0, (now - ev.Time) * _game.PlaybackSpeed);
-                    if (elapsed < asset.Video.length)
-                    {
-                        asset.Video.playbackSpeed = _game.PlaybackSpeed;
-                        if (!asset.Video.isPlaying || Math.Abs(asset.Video.time - elapsed) > .2) asset.Video.time = elapsed;
-                        if (!asset.Video.isPlaying) asset.Video.Play();
-                    }
+                    if (asset.Video.IsPrepared && elapsed < asset.Video.LengthSeconds)
+                        SyncVideo(asset.Video, elapsed, _game.PlaybackSpeed, .2);
                     else { asset.Video.Pause(); image.color = Color.clear; return 0; }
                 }
                 return valid ? opacity : 0;
@@ -145,6 +131,17 @@ namespace MajdataPlay.Alpha
             var currentAlpha = Draw(_overlay, current, overlay, blend);
             _background.SetAlphaOriginalOpacity(currentAlpha >= 1 || previousAlpha >= 1 ? 0 : 1);
         }
+        internal static void SyncVideo(FFmpegVideoPlayer player, double position, float playbackRate, double tolerance)
+        {
+            if (player.PlaybackRate != playbackRate) player.PlaybackRate = playbackRate;
+            if (player.State == VideoPlaybackState.Seeking) return;
+            if (!player.IsPlaying || Math.Abs(player.TimeSeconds - position) > tolerance)
+            {
+                if (player.IsSeekable) player.TimeSeconds = position;
+                if (!player.IsPlaying) player.Play();
+            }
+        }
+
         void OnDestroy()
         {
             _disposed = true;
@@ -153,7 +150,6 @@ namespace MajdataPlay.Alpha
                 asset.Audio?.Dispose();
                 if (asset.Image) Destroy(asset.Image);
                 if (asset.Video) Destroy(asset.Video.gameObject);
-                if (asset.Target) { asset.Target.Release(); Destroy(asset.Target); }
             }
             if (_overlay) Destroy(_overlay.gameObject);
             if (_outgoing) Destroy(_outgoing.gameObject);

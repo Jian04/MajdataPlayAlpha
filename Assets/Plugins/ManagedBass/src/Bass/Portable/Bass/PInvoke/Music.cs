@@ -179,7 +179,9 @@ namespace ManagedBass
         /// <exception cref="Errors.Unknown">Some other mystery problem!</exception>
         public static int MusicLoad(byte[] Memory, long Offset, int Length, BassFlags Flags = BassFlags.Default, int Frequency = 0)
         {
-            return GCPin.CreateStreamHelper(Pointer => MusicLoad(Pointer, Offset, Length, Flags), Memory);
+            // Bass does not use the memory after loading, so it only needs to be pinned during the call.
+            using (var gcp = new GCPin(Memory))
+                return MusicLoad(gcp.Pointer, Offset, Length, Flags, Frequency);
         }
     }
 }

@@ -53,7 +53,8 @@ namespace ManagedBass
 
             try
             {
-                _stream.Seek(Offset, SeekOrigin.Current);
+                // BASS passes the position to seek to from the start of the file.
+                _stream.Seek(Offset, SeekOrigin.Begin);
                 return true;
             }
             catch { return false; }

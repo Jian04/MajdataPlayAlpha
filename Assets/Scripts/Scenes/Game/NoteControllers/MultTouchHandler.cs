@@ -41,18 +41,18 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void Register(SensorArea area, bool isEach, bool isBreak)
+        internal void Register(SensorArea area, NoteDrop note)
         {
             var border = _borders[(int)area];
-            border.Add(isBreak, isEach);
+            border.Add(note);
         }
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void Unregister(SensorArea area)
+        internal void Unregister(SensorArea area, NoteDrop note)
         {
             var border = _borders[(int)area];
-            border.Remove();
+            border.Remove(note);
         }
     }
 }

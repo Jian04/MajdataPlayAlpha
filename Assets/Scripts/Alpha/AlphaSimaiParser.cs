@@ -11,11 +11,6 @@ namespace MajdataPlay.Alpha
 {
     internal static class AlphaSimaiParser
     {
-        static AlphaSimaiParser()
-        {
-            SimaiParser.ExtensionNoteParser = AlphaNoteDecoration.Parse;
-            SimaiParser.ExtensionSlotParser = AlphaPathParser.ParseSlot;
-        }
         static readonly ConditionalWeakTable<SimaiChart, AlphaVisualTimeline> Timelines = new();
         static readonly ConditionalWeakTable<SimaiChart, AlphaParseWarning[]> Warnings = new();
         internal static AlphaVisualTimeline Current { get; private set; } = AlphaVisualTimeline.Empty;
@@ -23,8 +18,8 @@ namespace MajdataPlay.Alpha
         public static Task<SimaiChart> ParseChartAsync(string level, string designer, string fumen) =>
             Task.Run(() => ParseChart(level, designer, fumen));
         public static SimaiChart ParseChart(string level, string designer, string fumen) =>
-            ParseChart(level, designer, fumen, false);
-        static SimaiChart ParseChart(string level, string designer, string fumen, bool overlayStream)
+            ParseChartCore(level, designer, fumen);
+        static SimaiChart ParseChartCore(string level, string designer, string fumen)
         {
             var commands = new List<AlphaVisualTimeline.Change>();
             var warnings = new List<AlphaParseWarning>();
@@ -109,10 +104,13 @@ namespace MajdataPlay.Alpha
                 i = end;
             }
             AlphaChartCompatibility.Sanitize(text, fumen, warnings);
-            var parsed = ParseRecovering(level, designer, text, fumen, warnings, overlayStream);
+            var parsed = ParseRecovering(level, designer, text, fumen, warnings);
             foreach (var timing in parsed.NoteTimings)
+            {
+                AlphaPathParser.RestoreExtensions(timing);
                 if (timing.IsEmpty && timing.RawContent.Length != 0)
                     warnings.Add(new AlphaParseWarning(fumen, Math.Max(0, timing.RawTextPosition - timing.RawContent.Length), timing.RawContent, "当前版本无法解析此槽位，已跳过"));
+            }
             var commas = parsed.CommaTimings;
             foreach (var command in commands)
             {
@@ -150,7 +148,7 @@ namespace MajdataPlay.Alpha
             var noteTimings = parsed.NoteTimings.ToArray().ToList();
             var overrides = new Dictionary<SimaiNote, AlphaVisualTimeline>();
             var contexts = new Dictionary<SimaiNote, (double Bpm, float HS, bool Each)>();
-            static bool Each(SimaiTimingPoint point) => point.Notes.Count(n => !n.IsMine && !n.IsSlideNoHead && !AlphaNoteDecoration.IsCarrier(n)) > 1;
+            static bool Each(SimaiTimingPoint point) => point.Notes.Count(n => n.Type != SimaiNoteType.Slide && !n.IsMine && !AlphaNoteDecoration.IsCarrier(n)) > 1;
             if (overlayStreams.Count != 0)
                 foreach (var point in parsed.NoteTimings) foreach (var note in point.Notes) contexts[note] = (point.Bpm, point.HSpeed, Each(point));
             foreach (var stream in overlayStreams)
@@ -159,7 +157,7 @@ namespace MajdataPlay.Alpha
                 while (anchor < commas.Length - 1 && commas[anchor].RawTextPosition < stream.Position) anchor++;
                 var point = commas[anchor];
                 var prefix = "(" + point.Bpm.ToString(CultureInfo.InvariantCulture) + ")";
-                var overlay = ParseChart(level, designer, prefix + stream.Content, true);
+                var overlay = ParseChartCore(level, designer, prefix + stream.Content);
                 var localTimeline = GetTimeline(overlay).TransformTime(1, point.Timing);
                 foreach (var warning in GetWarnings(overlay))
                     warnings.Add(new AlphaParseWarning(fumen, stream.ContentStart + Math.Max(0, warning.Position - prefix.Length), warning.Content, warning.Reason));
@@ -210,13 +208,13 @@ namespace MajdataPlay.Alpha
             if (warnings.Count != 0) Warnings.Add(chart, warnings.ToArray());
             return chart;
         }
-        static SimaiChart ParseRecovering(string level, string designer, char[] text, string source, List<AlphaParseWarning> warnings, bool overlayStream)
+        static SimaiChart ParseRecovering(string level, string designer, char[] text, string source, List<AlphaParseWarning> warnings)
         {
             // Timing markup errors have a source location. Consume only that control
             // and retry; a bad note never causes an unbounded retry loop.
             for (var attempt = 0; attempt <= text.Length; attempt++)
             {
-                try { return SimaiParser.ParseChart(level, designer, new string(text), overlayStream); }
+                try { return SimaiParser.ParseChart(level, designer, new string(text), SimaiParserOptions.Lenient); }
                 catch (InvalidSimaiMarkupException ex)
                 {
                     var index = 0;

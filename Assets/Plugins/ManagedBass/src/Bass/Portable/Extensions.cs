@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using ManagedBass.Interop;
 
 namespace ManagedBass
 {
@@ -182,13 +183,25 @@ namespace ManagedBass
         /// <summary>
         /// Returns a <see cref="StreamProcedure"/> which can be used to Play Silence on a Device (Useful during Wasapi Loopback Capture).
         /// </summary>
-        public static StreamProcedure SilenceStreamProcedure { get; } = (Handle, Buffer, Length, User) =>
+        /// <remarks>It points to a static method, so it can also be passed to native code directly on AOT runtimes such as IL2CPP.</remarks>
+        public static StreamProcedure SilenceStreamProcedure { get; } = WriteSilence;
+
+        /// <summary>
+        /// Fills the buffer of a stream with silence.
+        /// </summary>
+        /// <param name="Handle">The stream that needs writing.</param>
+        /// <param name="Buffer">The buffer to write the sample data to.</param>
+        /// <param name="Length">The number of bytes to write.</param>
+        /// <param name="User">Not used.</param>
+        /// <returns><paramref name="Length"/>.</returns>
+        [MonoPInvokeCallback(typeof(StreamProcedure))]
+        static int WriteSilence(int Handle, IntPtr Buffer, int Length, IntPtr User)
         {
             for (var i = 0; i < Length; ++i)
                 Marshal.WriteByte(Buffer, i, 0);
 
             return Length;
-        };
+        }
 
         /// <summary>
         /// Returns an instance of <see cref="FileProcedures"/> wrapped around a <see cref="Stream"/>.

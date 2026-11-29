@@ -103,6 +103,6 @@ namespace MajdataPlay.Scenes.Game
             }
             if (timingMode < 2) throw new FormatException("Missing slide timing");
         }
-        internal static string NormalizeSlideContent(string raw) => AlphaNoteDecoration.Strip(raw).Replace("f", "");
+        internal static string NormalizeSlideContent(string raw) => AlphaNoteDecoration.Strip(raw).Replace("f", "").Replace("x", "");
     }
 }

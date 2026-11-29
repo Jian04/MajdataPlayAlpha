@@ -25,15 +25,17 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             if(MajdataPlay.Alpha.AlphaNoiseInputGate.IsBlocked(_alphaDHead>0 ? SensorArea.D1+_alphaDHead-1 : (SensorArea)zone)) return SwitchStatus.Off;
             if (_alphaDHead == 0) return states[(int)zone];
             var index = _alphaDHead - 1;
-            return states[index] | states[PreviousButton(index)];
+            return ReadUnblockedButton(index, states) | ReadUnblockedButton(PreviousButton(index), states);
         }
+        static SwitchStatus ReadUnblockedButton(int index, SwitchStatus[] states) =>
+            MajdataPlay.Alpha.AlphaNoiseInputGate.IsBlocked((SensorArea)index) ? SwitchStatus.Off : states[index];
         SwitchStatus AlphaSensorState(SensorArea area, SwitchStatus[] sensors, SwitchStatus[] buttons)
         {
             if(MajdataPlay.Alpha.AlphaNoiseInputGate.IsBlocked(area)) return SwitchStatus.Off;
             var state = sensors[(int)area];
             if (!_alphaDPath || area < SensorArea.D1 || area > SensorArea.D8) return state;
             var index = area - SensorArea.D1;
-            return state | buttons[index] | buttons[PreviousButton(index)];
+            return state | ReadUnblockedButton(index, buttons) | ReadUnblockedButton(PreviousButton(index), buttons);
         }
         bool AlphaButtonUnused(int index)
         {
@@ -46,9 +48,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         ButtonZone? AlphaClickedButton()
         {
             var index = _alphaDHead - 1;
-            if (_isBtnClickedInThisFrame[index] && AlphaButtonUnused(index)) return (ButtonZone)index;
+            if (_isBtnClickedInThisFrame[index] && AlphaButtonUnused(index) &&
+                !MajdataPlay.Alpha.AlphaNoiseInputGate.IsBlocked((SensorArea)index)) return (ButtonZone)index;
             index = PreviousButton(index);
-            if (_isBtnClickedInThisFrame[index] && AlphaButtonUnused(index)) return (ButtonZone)index;
+            if (_isBtnClickedInThisFrame[index] && AlphaButtonUnused(index) &&
+                !MajdataPlay.Alpha.AlphaNoiseInputGate.IsBlocked((SensorArea)index)) return (ButtonZone)index;
             return null;
         }
         ButtonZone AlphaSimulationButton(bool press = false)

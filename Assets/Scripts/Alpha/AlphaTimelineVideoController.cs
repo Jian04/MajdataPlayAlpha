@@ -6,7 +6,7 @@ using Cysharp.Threading.Tasks;
 using MajdataPlay.Scenes.Game;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.Video;
+using MajdataPlay.FFmpeg;
 
 namespace MajdataPlay.Alpha
 {
@@ -17,9 +17,8 @@ namespace MajdataPlay.Alpha
         {
             internal AlphaMediaClip Clip;
             internal RawImage Image;
-            internal VideoPlayer Player;
+            internal FFmpegVideoPlayer Player;
             internal Texture2D Still;
-            internal RenderTexture Target;
         }
         readonly List<Visual> _visuals = new();
         GamePlayManager _game;
@@ -50,19 +49,13 @@ namespace MajdataPlay.Alpha
                     else
                     {
                         var obj = new GameObject("AlphaEditedPVPlayer"); obj.transform.SetParent(transform, false);
-                        visual.Player = obj.AddComponent<VideoPlayer>();
+                        visual.Player = obj.AddComponent<FFmpegVideoPlayer>();
                         var player = visual.Player;
-                        player.playOnAwake = false; player.isLooping = false; player.audioOutputMode = VideoAudioOutputMode.None;
-                        player.source = VideoSource.Url; player.url = clip.SourcePath; player.renderMode = VideoRenderMode.RenderTexture;
-                        var failed = false;
-                        player.errorReceived += (_, message) => { failed = true; Debug.LogWarning("剪辑视频解码失败：" + message); };
-                        player.Prepare();
-                        var deadline = Time.realtimeSinceStartup + 20;
-                        while (!_disposed && !failed && !player.isPrepared && Time.realtimeSinceStartup < deadline) await UniTask.Yield();
+                        player.PlayOnAwake = false;
+                        player.PreferredDecoderType = (VideoDecoderType)MajEnv.SystemSettings.Decoding.PreferredDecoder;
+                        await player.PreloadAsync(clip.SourcePath).AsUniTask();
                         if (_disposed) return;
-                        if (!player.isPrepared || failed) throw new IOException("视频解码失败");
-                        visual.Target = new RenderTexture(Math.Max(1, (int)player.width), Math.Max(1, (int)player.height), 0);
-                        visual.Target.Create(); player.targetTexture = visual.Target; visual.Image.texture = visual.Target;
+                        visual.Image.texture = player.Texture;
                     }
                 }
                 catch (Exception error) { Debug.LogWarning("剪辑视频已跳过：" + error.Message); }
@@ -80,15 +73,13 @@ namespace MajdataPlay.Alpha
                 var active = _game.IsStart && _game.State != GamePlayStatus.Ended && clip.Active(time);
                 if (visual.Player)
                 {
-                    var source = clip.SourceTime(time);
-                    active &= source < visual.Player.length;
-                    if (playing && active && visual.Player.isPrepared)
-                    {
-                        visual.Player.playbackSpeed = _game.PlaybackSpeed;
-                        if (!visual.Player.isPlaying || Math.Abs(visual.Player.time - source) > .15) visual.Player.time = source;
-                        if (!visual.Player.isPlaying) visual.Player.Play();
-                    }
-                    else if (visual.Player.isPlaying) visual.Player.Pause();
+                    var position = clip.SourceTime(time);
+                    active &= visual.Player.IsPrepared && position < visual.Player.LengthSeconds;
+                    if (playing && active)
+                        AlphaMediaController.SyncVideo(visual.Player, position, _game.PlaybackSpeed, .15);
+                    else if (visual.Player.State is VideoPlaybackState.Playing or VideoPlaybackState.Seeking)
+                        visual.Player.Pause();
+                    if (visual.Image) visual.Image.texture = visual.Player.Texture;
                 }
                 var brightness = Mathf.Max(0, 1 + (float)clip.Brightness);
                 if (visual.Image) visual.Image.color = new Color(brightness, brightness, brightness, active ? (float)(clip.Opacity * clip.Fade(time)) : 0);
@@ -102,7 +93,6 @@ namespace MajdataPlay.Alpha
                 if (visual.Player) Destroy(visual.Player.gameObject);
                 if (visual.Still) Destroy(visual.Still);
                 if (visual.Image) Destroy(visual.Image.gameObject);
-                if (visual.Target) { visual.Target.Release(); Destroy(visual.Target); }
             }
         }
     }

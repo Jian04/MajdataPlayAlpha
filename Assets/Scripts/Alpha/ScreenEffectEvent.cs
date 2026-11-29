@@ -3,6 +3,8 @@ namespace MajdataPlay.Alpha
 internal sealed class ScreenEffectEvent
 {
     public bool rotatePV = false;
+    public bool movePV;
+    public bool flipNotesOnly = true;
     public bool gradient;
     public double time;
     public string effect;
@@ -22,7 +24,11 @@ internal sealed class ScreenEffectEvent
     public ScreenEffectEvent ForPV()
     {
         var result = (ScreenEffectEvent)MemberwiseClone();
-        if (!rotatePV) result.intensity = 0;
+        if (effect == "Move" ? !movePV : !rotatePV)
+        {
+            result.intensity = 0;
+            result.paramA = result.paramB = 0;
+        }
         return result;
     }
     public ScreenEffectEvent Transform(double scale, double offset)

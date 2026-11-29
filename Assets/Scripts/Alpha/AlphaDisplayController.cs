@@ -1,7 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using MajdataCore;
+using MajdataPlay.Databases;
 using UnityEngine;
 using TMPro;
 using MajdataPlay.Scenes.Game;
@@ -13,9 +14,13 @@ namespace MajdataPlay.Alpha
     {
         internal static float JudgeTextOpacity { get; private set; } = 1;
         readonly Dictionary<string, TMP_FontAsset> _fonts = new();
+        readonly Dictionary<string, TMP_FontAsset> _defaultCaptionFonts = new();
+        TMP_FontAsset _systemSubtitleAsset;
+        bool _systemSubtitleChecked;
         readonly Dictionary<int, TextMeshProUGUI> _texts = new();
         readonly Dictionary<int, AlphaDisplayEvent> _active = new();
         RectTransform _parent;
+        RectTransform _fileCaptionCanvas;
         TMP_FontAsset _defaultFont;
         GamePlayManager _gameplay;
         SpriteRenderer _judgeLine, _expandedLine;
@@ -77,8 +82,13 @@ namespace MajdataPlay.Alpha
             foreach (var ev in timeline.DisplayEvents)
                 if (ev.Name == "COMBODISPLAY" && time >= ev.Time + ev.Duration * .5f) comboMode = ev;
             Majdata<ObjectCounter>.Instance?.SetAlphaComboDisplay(comboMode == null || comboMode.ResetToDefault ? null : (int)comboMode.Value);
-            var brightness = timeline.DisplayValue("INNERBRIGHTNESS", time, MajEnv.Settings.Game.BackgroundDim);
+            var brightness = timeline.DisplayValue("INNERBRIGHTNESS", time, MajEnv.UserSettings.Game.BackgroundDim);
             if (brightness.HasValue) Majdata<BGManager>.Instance?.SetBackgroundDim(brightness.Value);
+            RenderCaptions(timeline, time);
+        }
+
+        internal void RenderCaptions(AlphaVisualTimeline timeline, float time)
+        {
             _active.Clear();
             foreach (var ev in timeline.DisplayEvents)
                 if (ev.Name == "TEXT" && (float)ev.Time <= time) _active[ev.Subtitle.index] = ev;
@@ -94,33 +104,59 @@ namespace MajdataPlay.Alpha
                 var text = ev.Subtitle;
                 var elapsed = time - (float)ev.Time;
                 if (text.text.Length == 0 || text.duration >= 0 && elapsed >= text.duration) continue;
-                if (!_parent)
+                var fileFont = FontFiles.IsFontFile(text.font);
+                if (!fileFont && !_parent)
                 {
-                    var root = UnityEngine.Object.FindObjectsByType<ScreenPosCanvasMover>(FindObjectsSortMode.None).FirstOrDefault();
-                    if (root) _parent = root.GetComponent<RectTransform>();
-                    else _parent = Majdata<ObjectCounter>.Instance?.GetComponentInParent<Canvas>()?.GetComponent<RectTransform>();
+                    _parent = AlphaScreenRenderFeature.FindMainDisplay();
+                    if (!_parent) _parent = Majdata<ObjectCounter>.Instance?.GetComponentInParent<Canvas>()?.GetComponent<RectTransform>();
                     if (!_parent) continue;
                 }
+                var parent = fileFont ? FileCaptionCanvas() : _parent;
                 if (!_texts.TryGetValue(pair.Key, out var label))
                 {
                     var obj = new GameObject("AlphaSubtitle" + pair.Key, typeof(RectTransform));
-                    obj.transform.SetParent(_parent, false);
+                    obj.transform.SetParent(parent, false);
                     label = obj.AddComponent<TextMeshProUGUI>();
-                    var reference = _parent.GetComponentInChildren<TextMeshProUGUI>();
+                    var reference = _parent ? _parent.GetComponentInChildren<TextMeshProUGUI>() : null;
                     if (reference) label.font = reference.font;
-                    _defaultFont ??= label.font;
-                    label.alignment = TextAlignmentOptions.TopLeft;
+                    if (!fileFont) _defaultFont ??= label.font;
                     label.raycastTarget = false;
                     _texts[pair.Key] = label;
                 }
                 var rt = label.rectTransform;
-                rt.anchorMin = new Vector2(text.x, 1 - text.y); rt.anchorMax = rt.anchorMin;
-                rt.pivot = new Vector2(0, 1); rt.anchoredPosition = new Vector2(20, -20);
-                rt.sizeDelta = new Vector2(Math.Max(50, _parent.rect.width * (1 - text.x) - 40), Math.Max(100, _parent.rect.height * (1 - text.y) - 40));
-                if (_defaultFont) label.font = _defaultFont;
+                if (rt.parent != parent) rt.SetParent(parent, false);
+                var centered = text.origin == "Center";
+                var size = text.size > 0 ? text.size : 32;
+                if (fileFont)
+                {
+                    // ViewAlpha writes normalized subtitle positions into a screen-pixel canvas.
+                    rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0, 1);
+                    rt.anchoredPosition = new Vector2(text.x * Screen.width, -text.y * Screen.height);
+                    rt.sizeDelta = centered ? new Vector2(Screen.width, Screen.height) :
+                        new Vector2(Math.Max(size * 2, Screen.width * (1 - text.x)),
+                                    Math.Max(size * 2, Screen.height * (1 - text.y)));
+                }
+                else
+                {
+                    rt.anchorMin = rt.anchorMax = centered ? new Vector2(.5f + text.x, .5f - text.y) : new Vector2(text.x, 1 - text.y);
+                    rt.pivot = centered ? new Vector2(.5f, .5f) : new Vector2(0, 1);
+                    rt.anchoredPosition = Vector2.zero;
+                    rt.sizeDelta = centered ? parent.rect.size : new Vector2(Math.Max(50, parent.rect.width * (1 - text.x)), Math.Max(100, parent.rect.height * (1 - text.y)));
+                }
+                label.alignment = centered ? TextAlignmentOptions.Center : TextAlignmentOptions.TopLeft;
+                var defaultFont = string.IsNullOrWhiteSpace(text.font) ||
+                    text.font.Equals("Default", StringComparison.OrdinalIgnoreCase);
+                label.fontStyle = defaultFont ? FontStyles.Bold : FontStyles.Normal;
+                if (defaultFont)
+                {
+                    _defaultFont ??= label.font;
+                    var font = ResolveDefaultCaptionFont(text.text);
+                    if (font) label.font = font;
+                }
+                else if (_defaultFont) label.font = _defaultFont;
                 var typewriter = text.style.Equals("Typewriter", StringComparison.OrdinalIgnoreCase);
                 label.text = typewriter ? Typewriter(text.text, elapsed, text.transition) : text.text;
-                if (!string.IsNullOrEmpty(text.font) && text.font != "Default")
+                if (!defaultFont)
                 {
                     if (!_fonts.TryGetValue(text.font, out var font))
                     {
@@ -137,7 +173,7 @@ namespace MajdataPlay.Alpha
                     }
                     if (font) label.font = font;
                 }
-                label.fontSize = text.size > 0 ? text.size : 32;
+                label.fontSize = size;
                 var alpha = !typewriter && text.transition > 0 ? Mathf.Clamp01(elapsed / text.transition) : 1;
                 
                 label.color = new Color((text.RGB >> 16 & 255) / 255f, (text.RGB >> 8 & 255) / 255f, (text.RGB & 255) / 255f, alpha); label.gameObject.SetActive(true);
@@ -147,6 +183,56 @@ namespace MajdataPlay.Alpha
                 else rt.localScale = Vector3.one;
             }
         }
+
+        TMP_FontAsset ResolveDefaultCaptionFont(string content)
+        {
+            if (_defaultCaptionFonts.TryGetValue(content, out var font)) return font;
+            if (!_systemSubtitleChecked)
+            {
+                _systemSubtitleChecked = true;
+                // Match View's unnamed TEXT font families.
+                var installed = Font.GetOSInstalledFontNames();
+                foreach (var family in new[] { "Microsoft YaHei", "Microsoft JhengHei", "Arial" })
+                {
+                    if (!installed.Contains(family, StringComparer.OrdinalIgnoreCase)) continue;
+                    _systemSubtitleAsset = TMP_FontAsset.CreateFontAsset(family, "Regular", 64);
+                    if (_systemSubtitleAsset) break;
+                }
+            }
+            font = _systemSubtitleAsset ? _systemSubtitleAsset : _defaultFont;
+            if (!font || !font.HasCharacters(content, out uint[] _, searchFallbacks: true, tryAddCharacter: true))
+            {
+                var localized = GameRuntime.Instance?.LocalizedFonts.Default;
+                if (localized)
+                {
+                    localized.HasCharacters(content, out uint[] _, searchFallbacks: true, tryAddCharacter: true);
+                    font = localized;
+                }
+            }
+            _defaultCaptionFonts.Add(content, font);
+            return font;
+        }
+
+        RectTransform FileCaptionCanvas()
+        {
+            if (_fileCaptionCanvas)
+            {
+                _fileCaptionCanvas.gameObject.SetActive(true);
+                return _fileCaptionCanvas;
+            }
+            var obj = new GameObject("Alpha file captions", typeof(RectTransform), typeof(Canvas));
+            obj.transform.SetParent(transform, false);
+            var canvas = obj.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 32760;
+            return _fileCaptionCanvas = (RectTransform)obj.transform;
+        }
+
+        void OnDisable()
+        {
+            if (_fileCaptionCanvas) _fileCaptionCanvas.gameObject.SetActive(false);
+        }
+
         internal static string Typewriter(string text, float elapsed, float duration)
         {
             if (duration <= 0 || elapsed >= duration) return text;
@@ -157,6 +243,7 @@ namespace MajdataPlay.Alpha
         void OnDestroy()
         {
             JudgeTextOpacity = 1;
+            if (_systemSubtitleAsset) Destroy(_systemSubtitleAsset);
             foreach (var pair in _fonts) if (pair.Value && !FontFiles.IsFontFile(pair.Key)) Destroy(pair.Value);
             foreach (var text in _texts.Values) if (text) Destroy(text.gameObject);
             if (_expandedLine) Destroy(_expandedLine.gameObject);

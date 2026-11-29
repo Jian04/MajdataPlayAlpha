@@ -1,12 +1,11 @@
 {
   "project": "MajdataPlayAlpha",
   "upstream": "https://github.com/TeamMajdata/MajdataPlay",
-  "tag": "2.0.3",
-  "commit": "637bba02f2963b9fc67fa9fb18e86ced6bc07561",
+  "tag": "2.1.2",
+  "commit": "f78259247445ca30caf69b6244384f21247339d4",
   "unity": "6000.3.17f1",
-  "parserCommit": "fdb2a3e39d8997a0abbf8b4679062d854473cc77",
   "stage": 1,
-  "version": "2.0.3-alpha.8",
+  "version": "0.6.2 (2.1.2)",
   "features": [
     "SV",
     "COLOR",
@@ -49,5 +48,6 @@
     "block comments",
     "optional soft vignette"
   ],
-  "judgment": "unchanged upstream mine and slidecode"
+  "judgment": "unchanged upstream mine and slidecode",
+  "parserVersion": "3.0.1"
 }

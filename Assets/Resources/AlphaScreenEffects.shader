@@ -58,9 +58,13 @@ Shader "Hidden/AlphaScreenEffects"
             float _OffsetX;    // Camera shift as screen-width ratio, including shake
             float _OffsetY;
             float _Rotate;     // Screen rotation in radians
+            float4 _FlipAxis;
             float _AlphaClipSpace; // RenderGraph quad vertices already use clip space.
             float4 _PlayfieldRect;
             float4 _BlitScaleBias;
+            float4 AlphaSceneSample(float2 uv) { return tex2D(_MainTex,clamp(uv,_PlayfieldRect.xy,_PlayfieldRect.zw)); }
+            #define ALPHA_SCENE_SAMPLE(uv) AlphaSceneSample(uv)
+            #define ALPHA_FILTER_CENTER ((_PlayfieldRect.xy+_PlayfieldRect.zw)*.5)
             #include "AlphaExtraFilters.cginc"
 
             v2f vert(appdata input)
@@ -84,6 +88,14 @@ Shader "Hidden/AlphaScreenEffects"
                     return tex2D(_MainTex, uv);
                 float2 fieldSize = max(_PlayfieldRect.zw - _PlayfieldRect.xy, 0.0001);
                 float2 fieldCenter = (_PlayfieldRect.xy + _PlayfieldRect.zw) * 0.5;
+                [branch]
+                if (dot(_FlipAxis.xy, _FlipAxis.xy) > 0.5)
+                {
+                    float2 pixelAspect = float2(_MainTex_TexelSize.z / _MainTex_TexelSize.w, 1.0);
+                    float2 p = (uv - fieldCenter) * pixelAspect;
+                    p = 2.0 * dot(p, _FlipAxis.xy) * _FlipAxis.xy - p;
+                    uv = p / pixelAspect + fieldCenter;
+                }
                 [branch]
                 if (abs(_Zoom) > 0.0001)
                 {
@@ -135,8 +147,9 @@ Shader "Hidden/AlphaScreenEffects"
                     step(_PlayfieldRect.x, uv.x) * step(uv.x, _PlayfieldRect.z) *
                     step(_PlayfieldRect.y, uv.y) * step(uv.y, _PlayfieldRect.w);
                 uv = clamp(uv, _PlayfieldRect.xy, _PlayfieldRect.zw);
-                float shardVisible, shardLight; float3 shardGlass;
-                float2 localUV = ExtraFilterUV((uv-_PlayfieldRect.xy)/fieldSize, shardVisible, shardLight, shardGlass);
+                float shardVisible, shardLight;
+                float4 shardOptics;
+                float2 localUV = ExtraFilterUV((uv-_PlayfieldRect.xy)/fieldSize, shardVisible, shardLight, shardOptics);
                 uv = _PlayfieldRect.xy + localUV*fieldSize;
                 insideFrame *= step(0,localUV.x)*step(localUV.x,1)*step(0,localUV.y)*step(localUV.y,1);
                 fixed4 center = tex2D(_MainTex, uv);
@@ -183,7 +196,9 @@ Shader "Hidden/AlphaScreenEffects"
                         trailMask3 * saturate(_Trail) * 0.55);
                 }
 
-                color.rgb = ExtraFilterSample(localUV, color.rgb);
+                color.rgb = ExtraFilterSample(uv, color.rgb);
+                shardOptics.xy = _PlayfieldRect.xy + shardOptics.xy * fieldSize;
+                color.rgb = ExtraGlassSample(uv, color.rgb, shardOptics);
                 // RGB split: separate bright moving edges into colored ghosts.
                 [branch]
                 if (_Neon > 0.0001)
@@ -254,7 +269,7 @@ Shader "Hidden/AlphaScreenEffects"
                     color.rgb *= 1.0 - horizontalLine * _TVNoise * 0.38;
                 }
 
-                color.rgb = ExtraFilterColor(color.rgb, shardVisible, shardLight, shardGlass);
+                color.rgb = ExtraFilterColor(color.rgb, shardVisible, shardLight);
                 // Circular iris. Vignette only changes the visible radius;
                 // Zoom remains the separate rectangular scaling effect.
                 [branch]

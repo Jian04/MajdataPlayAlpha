@@ -15,40 +15,8 @@ using UnityEngine.Profiling;
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
-    internal sealed partial class TapDrop : NoteDrop, IDistanceProvider, INoteQueueMember<TapQueueInfo>, IRendererContainer, IPoolableNote<TapPoolingInfo, TapQueueInfo>, IMajComponent
+    internal sealed partial class TapDrop : NoteDrop, IDistanceProvider, INoteQueueMember<TapQueueInfo>, IPoolableNote<TapPoolingInfo, TapQueueInfo>, IMajComponent
     {
-        public RendererStatus RendererState
-        {
-            get => _rendererState;
-            set
-            {
-                if (State < NoteStatus.Inited || _rendererState == value)
-                {
-                    return;
-                }
-
-                _rendererState = value;
-                switch (value)
-                {
-                    case RendererStatus.Off:
-                        _thisRenderer.enabled = false;
-                        _exRenderer.enabled = false;
-                        _tapLineRenderer.enabled = false;
-                        //_thisRenderer.forceRenderingOff = true;
-                        //_exRenderer.forceRenderingOff = true;
-                        //_tapLineRenderer.forceRenderingOff = true;
-                        break;
-                    case RendererStatus.On:
-                        _thisRenderer.enabled = true;
-                        _exRenderer.enabled = IsEX;
-                        _tapLineRenderer.enabled = true;
-                        //_thisRenderer.forceRenderingOff = false;
-                        //_exRenderer.forceRenderingOff = !IsEX;
-                        //_tapLineRenderer.forceRenderingOff = false;
-                        break;
-                }
-            }
-        }
         public TapQueueInfo QueueInfo { get; set; } = TapQueueInfo.Default;
         public float RotateSpeed { get; set; } = 0f;
         public bool IsDouble { get; set; } = false;
@@ -86,9 +54,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected override void Awake()
         {
             base.Awake();
-            _noteAppearRate = MajEnv.Settings.Debug.NoteAppearRate;
-            _isStarRotation = Settings.Game.StarRotation;
-            _notePoolManager = FindObjectOfType<NotePoolManager>();
+            _noteAppearRate = MajEnv.UserSettings.Game.NoteAppearRate;
+            _isStarRotation = UserSettings.Game.StarRotation;
+            _notePoolManager = FindAnyObjectByType<NotePoolManager>();
             _thisRenderer = GetComponent<SpriteRenderer>();
 
             _exObject = Transform.GetChild(0).gameObject;
@@ -99,17 +67,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _tapLineRenderer = _tapLineObject.GetComponent<SpriteRenderer>();
             _tapLineTransform = _tapLineObject.transform;
 
-            Transform.localScale = new Vector3(0, 0);
+            Transform.localScale = new Vector3(0f, 0f, 1f);
 
-            base.SetActive(false);
-            _tapLineObject.layer = MajEnv.HIDDEN_LAYER;
-            _exObject.layer = MajEnv.HIDDEN_LAYER;
-
-            _thisRenderer.enabled = false;
-            _exRenderer.enabled = false;
-            _tapLineRenderer.enabled = false;
-
-            Active = false;
+            SetActiveWithRenderer(false);
         }
         public void Init(TapPoolingInfo poolingInfo)
         {
@@ -133,6 +93,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             IsMine = poolingInfo.IsMine;
             IsFake = poolingInfo.IsFake;
             AlphaExpression = poolingInfo.AlphaExpression;
+            _alphaDHead = MajdataPlay.Alpha.AlphaNoteDecoration.IsDHead(AlphaExpression);
             AlphaTimeline = poolingInfo.AlphaTimeline;
             AlphaEachInStream = poolingInfo.AlphaEachInStream;
             QueueInfo = poolingInfo.QueueInfo;
@@ -146,7 +107,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _outerPos = NoteHelper.GetTapPosition(StartPos, 4.8f);
             SensorPos = (SensorArea)(StartPos - 1);
             _buttonPos = SensorPos.ToButtonZone();
-            if (MajdataPlay.Alpha.AlphaNoteDecoration.IsDHead(AlphaExpression))
+            if (_alphaDHead)
             {
                 var rotation = Quaternion.Euler(0, 0, 22.5f);
                 _innerPos = rotation * _innerPos; _outerPos = rotation * _outerPos;
@@ -162,20 +123,21 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
 
             Transform.rotation = Quaternion.Euler(0, 0, -22.5f + (-45f * (StartPos - 1)));
-            Transform.localScale = new Vector3(0, 0);
+            Transform.localScale = new Vector3(0f, 0f, 1f);
 
             _tapLineObject.transform.rotation = Quaternion.Euler(0, 0, -22.5f + (-45f * (StartPos - 1)));
-            _thisRenderer.sortingOrder = SortOrder - TAP_SPRITE_SORT_ORDER;
-            _exRenderer.sortingOrder = SortOrder - TAP_EX_SORT_ORDER;
+            NoteHelper.Sorting.Apply(_thisRenderer, NoteHelper.Sorting.NoteLayer.Tap, SortOrder - TAP_SPRITE_SORT_ORDER);
+            NoteHelper.Sorting.Apply(_exRenderer, NoteHelper.Sorting.NoteLayer.Tap, SortOrder - TAP_EX_SORT_ORDER, parentZIndex: Transform.localPosition.z);
+            NoteHelper.Sorting.Apply(_tapLineRenderer, NoteHelper.Sorting.NoteLayer.TapLines);
 
-            if (MajdataPlay.Alpha.AlphaNoteDecoration.IsDHead(AlphaExpression))
+            if (_alphaDHead)
             { Transform.rotation = Quaternion.Euler(0, 0, 22.5f) * Transform.rotation; _tapLineTransform.rotation = Quaternion.Euler(0, 0, 22.5f) * _tapLineTransform.rotation; }
             LoadSkin();
-            SetActive(true);
-            SetTapLineActive(false);
+            SetActiveWithoutRenderer(true);
 
             State = NoteStatus.Inited;
         }
+        bool _alphaDHead;
         bool _isFirework;
         void End()
         {
@@ -191,7 +153,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 _eachLineBinding = null;
             }
             SetActive(false);
-            RendererState = RendererStatus.Off;
             var result = new NoteJudgeResult()
             {
                 Grade = JudgeResult,
@@ -231,13 +192,93 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         internal void OnPreUpdate()
         {
             if (IsFake) { UpdateFakeLifetime(); return; }
-            using var alphaInput = NoteManager?.AlphaInput(MajdataPlay.Alpha.AlphaNoteDecoration.IsDHead(AlphaExpression) ? StartPos : 0, false);
+            using var alphaInput = NoteManager?.AlphaInput(_alphaDHead ? StartPos : 0, false);
             using (UnityProfiler.Create("TapDrop.OnPreUpdate"))
             {
                 TooLateCheck();
                 Check();
                 MineCheck();
                 Autoplay();
+            }
+        }
+        [OnUpdate]
+        internal void OnUpdate()
+        {
+            using (UnityProfiler.Create("TapDrop.OnUpdate"))
+            {
+                if (HasAlphaRingRendering)
+                {
+                    var ringDistance = GetAlphaRingDistance(Timing);
+                    var scale = AlphaRingScale(ringDistance);
+                    var radius = AlphaPresentationRadius(Timing, ringDistance);
+                    Transform.localScale = new Vector3(scale * USERSETTING_TAP_SCALE, scale * USERSETTING_TAP_SCALE, 1);
+                    NoteHelper.Sorting.SetPosition(Transform, _outerPos * (radius / 4.8f));
+                    Distance = ringDistance;
+                    _tapLineTransform.localScale = new Vector3(radius / 4.8f, radius / 4.8f, 1);
+                    SetNoteRendererActive(scale > 0);
+                    SetExRendererActive(scale > 0);
+                    var path = MajdataPlay.Alpha.AlphaRingGeometry.PathPosition(ringDistance, AlphaSpawnRadius, AlphaDestroyRadius);
+                    SetTapLineActive(1 + path * _noteAppearRate > 0.3f);
+                    if (IsStar && NoteController.IsStart && _isStarRotation)
+                        Transform.Rotate(0, 0, RotateSpeed * MajTimeline.DeltaTime);
+                    return;
+                }
+
+                var timing = GetAlphaVisualTime(Timing);
+                var distance = timing * Speed + 4.8f;
+                var scaleRate = _noteAppearRate;
+                var destScale = distance * scaleRate + (1 - scaleRate * 1.225f);
+
+                switch (State)
+                {
+                    case NoteStatus.Inited:
+                        if (destScale >= 0f)
+                        {
+                            NoteHelper.Sorting.SetPosition(Transform, _innerPos);
+                            _tapLineTransform.localScale = new Vector3(1.225f / 4.8f, 1.225f / 4.8f, 1f);
+                            SetNoteRendererActive(true);
+                            SetExRendererActive(true);
+                            State = NoteStatus.Scaling;
+                            goto case NoteStatus.Scaling;
+                        }
+                        return;
+                    case NoteStatus.Scaling:
+                        {
+                            if (destScale > 0.3f)
+                            {
+                                SetTapLineActive(true);
+                            }
+                            if (distance < 1.225f)
+                            {
+                                Distance = distance;
+                                Transform.localScale = new Vector3(destScale * USERSETTING_TAP_SCALE, destScale * USERSETTING_TAP_SCALE, 1f);
+                            }
+                            else
+                            {
+                                Transform.localScale = new Vector3(USERSETTING_TAP_SCALE, USERSETTING_TAP_SCALE, 1f);
+                                State = NoteStatus.Running;
+                                goto case NoteStatus.Running;
+                            }
+                        }
+                        break;
+                    case NoteStatus.Running:
+                        {
+                            Distance = distance;
+                            NoteHelper.Sorting.SetPosition(Transform, _outerPos * (distance / 4.8f));
+                            var lineScale = Mathf.Abs(distance / 4.8f);
+                            _tapLineTransform.localScale = new Vector3(lineScale, lineScale, 1f);
+                        }
+                        break;
+                    default:
+                        return;
+                }
+                if (IsStar)
+                {
+                    if (NoteController.IsStart && _isStarRotation)
+                    {
+                        Transform.Rotate(0f, 0f, RotateSpeed * MajTimeline.DeltaTime);
+                    }
+                }
             }
         }
         protected override void Autoplay()
@@ -261,7 +302,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     break;
             }
         }
-        void DJAutoplay()
+        private void DJAutoplay()
         {
             if (IsJudged || !IsAutoplay)
             {
@@ -288,94 +329,14 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     (USERSETTING_DJAUTO_POLICY == DJAutoPolicyOption.Permissive && NoteManager.SimulateButtonClick(_buttonPos));
             }
         }
-        [OnUpdate]
-        internal void OnUpdate()
-        {
-            using (UnityProfiler.Create("TapDrop.OnUpdate"))
-            {
-                var timing = GetAlphaVisualTime(Timing);
-                var distance = timing * Speed + 4.8f;
-                var scaleRate = _noteAppearRate;
-                var destScale = distance * scaleRate + (1 - scaleRate * 1.225f);
-
-                if (HasAlphaRingRendering)
-                {
-                    // SV can cross the spawn ring repeatedly. Rendering cannot rely on a
-                    // one-way Scaling -> Running transition when the scroll reverses.
-                    var spawn = AlphaSpawnRadius;
-                    var destroy = AlphaDestroyRadius;
-                    distance = GetAlphaRingDistance(Timing);
-                    destScale = 1 + MajdataPlay.Alpha.AlphaRingGeometry.PathPosition(distance, spawn, destroy) * scaleRate;
-                    var scale = AlphaRingScale(distance);
-                    var radius = AlphaPresentationRadius(Timing, distance);
-                    Transform.localScale = new Vector3(scale, scale, 1) * USERSETTING_TAP_SCALE;
-                    Transform.position = _outerPos * (radius / 4.8f);
-                    Distance = distance;
-                    _tapLineTransform.localScale = new Vector3(radius / 4.8f, radius / 4.8f, 1);
-                    RendererState = scale > 0 ? RendererStatus.On : RendererStatus.Off;
-                    SetTapLineActive(destScale > 0.3f);
-                    if (IsStar && NoteController.IsStart && _isStarRotation)
-                        Transform.Rotate(0, 0, RotateSpeed * MajTimeline.DeltaTime);
-                    return;
-                }
-
-                switch (State)
-                {
-                    case NoteStatus.Inited:
-                        if (destScale >= 0f)
-                        {
-                            Transform.position = _innerPos;
-                            _tapLineTransform.localScale = new Vector3(1.225f / 4.8f, 1.225f / 4.8f, 1f);
-
-                            RendererState = RendererStatus.On;
-                            State = NoteStatus.Scaling;
-                            goto case NoteStatus.Scaling;
-                        }
-                        return;
-                    case NoteStatus.Scaling:
-                        {
-                            if (destScale > 0.3f)
-                            {
-                                SetTapLineActive(true);
-                            }
-                            if (distance < 1.225f)
-                            {
-                                Distance = distance;
-                                Transform.localScale = new Vector3(destScale, destScale) * USERSETTING_TAP_SCALE;
-                            }
-                            else
-                            {
-                                Transform.localScale = new Vector3(1f, 1f) * USERSETTING_TAP_SCALE;
-                                State = NoteStatus.Running;
-                                goto case NoteStatus.Running;
-                            }
-                        }
-                        break;
-                    case NoteStatus.Running:
-                        {
-                            Distance = distance;
-                            Transform.position = _outerPos * (distance / 4.8f);
-                            var lineScale = Mathf.Abs(distance / 4.8f);
-                            _tapLineTransform.localScale = new Vector3(lineScale, lineScale, 1f);
-                        }
-                        break;
-                    default:
-                        return;
-                }
-                if (IsStar)
-                {
-                    if (NoteController.IsStart && _isStarRotation)
-                        Transform.Rotate(0f, 0f, RotateSpeed * MajTimeline.DeltaTime);
-                }
-            }
-        }
         protected override System.Collections.Generic.IEnumerable<(SpriteRenderer Renderer, string Type)> GetAlphaRenderers()
         {
             yield return (_thisRenderer, "");
             yield return (_exRenderer, "");
-            yield return (_tapLineRenderer, "");
+            yield return (_tapLineRenderer, "tapline");
         }
-        void TooLateCheck()
+        
+        private void TooLateCheck()
         {
             // Too late check
             if (IsJudged || IsEnded || AutoplayMode == AutoplayModeOption.Enable)
@@ -394,7 +355,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 End();
             }
         }
-        void Check()
+        private void Check()
         {
             if (IsEnded || !IsInited)
             {
@@ -435,7 +396,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 End();
             }
         }
-        void MineCheck()
+        private void MineCheck()
         {
             if (!IsMine || IsEnded || !IsInited || IsJudged)
             {
@@ -450,9 +411,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         }
         protected override void LoadSkin()
         {
-
-            RendererState = RendererStatus.Off;
-
             if (IsStar)
             {
                 LoadStarSkin();
@@ -468,34 +426,39 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 return;
             }
-            base.SetActive(state);
-            switch (state)
-            {
-                case true:
-                    _exObject.layer = MajEnv.DEFAULT_LAYER;
-                    break;
-                case false:
-                    _exObject.layer = MajEnv.HIDDEN_LAYER;
-                    break;
-            }
-            SetTapLineActive(state);
-            Active = state;
+            SetActiveWithRenderer(state);
         }
-        void SetTapLineActive(bool state)
+        private void SetActiveWithoutRenderer(bool state)
         {
-            var layer = state ? MajEnv.DEFAULT_LAYER : MajEnv.HIDDEN_LAYER;
-            if (_tapLineObject.layer == layer) return;
-            switch (state)
+            base.SetActive(state);
+        }
+        private void SetActiveWithRenderer(bool state)
+        {
+            base.SetActive(state);
+            SetNoteRendererActive(state);
+            SetExRendererActive(state);
+            SetTapLineActive(state);
+        }
+        private void SetNoteRendererActive(bool state)
+        {
+            _thisRenderer.enabled = state;
+        }
+        private void SetExRendererActive(bool state)
+        {
+            if(state)
             {
-                case true:
-                    _tapLineObject.layer = MajEnv.DEFAULT_LAYER;
-                    break;
-                case false:
-                    _tapLineObject.layer = MajEnv.HIDDEN_LAYER;
-                    break;
+                _exRenderer.enabled = IsEX;
+            }
+            else
+            {
+                _exRenderer.enabled = false;
             }
         }
-        void LoadTapSkin()
+        private void SetTapLineActive(bool state)
+        {
+            _tapLineRenderer.enabled = state;
+        }
+        private void LoadTapSkin()
         {
             var skin = MajInstances.SkinManager.GetTapSkin();
 
@@ -540,7 +503,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 }
             }
         }
-        void LoadStarSkin()
+        private void LoadStarSkin()
         {
             var skin = MajInstances.SkinManager.GetStarSkin();
             _thisRenderer.sharedMaterial = DefaultMaterial;
@@ -617,6 +580,5 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 }
             }
         }
-        RendererStatus _rendererState = RendererStatus.Off;
     }
 }

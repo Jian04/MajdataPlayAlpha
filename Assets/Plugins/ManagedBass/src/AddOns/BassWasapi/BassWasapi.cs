@@ -140,7 +140,13 @@ namespace ManagedBass.Wasapi
 		/// <param name="Procedure">User defined notification function... <see langword="null" /> = disable notifications.</param>
 		/// <param name="User">User instance data to pass to the callback function.</param>
 		/// <returns>If successful, <see langword="true" /> is returned, else <see langword="false" /> is returned. Use <see cref="Bass.LastError" /> to get the error code.</returns>
-		/// <remarks>A previously set notification callback can be changed (or removed) at any time, by calling this function again.</remarks>
+		/// <remarks>
+        /// <para>A previously set notification callback can be changed (or removed) at any time, by calling this function again.</para>
+        /// <para>
+        /// BASSWASAPI calls <paramref name="Procedure"/> directly: keep a reference to it until it is replaced.
+        /// On AOT runtimes such as IL2CPP it must be a static method marked with a MonoPInvokeCallback attribute.
+        /// </para>
+        /// </remarks>
         [DllImport(DllName, EntryPoint = "BASS_WASAPI_SetNotify")]
         public static extern bool SetNotify(WasapiNotifyProcedure Procedure, IntPtr User = default(IntPtr));
                 
@@ -505,6 +511,10 @@ namespace ManagedBass.Wasapi
         /// <para>
         /// Note: When initializing an input (capture or loopback) device, it might be the case, that the device is automatically muted once initialized.
         /// You can use the <see cref="GetMute" />/<see cref="SetMute" /> methods to check and probably toggle this.
+        /// </para>
+        /// <para>
+        /// BASSWASAPI calls <paramref name="Procedure"/> directly: keep a reference to it until the device is freed.
+        /// On AOT runtimes such as IL2CPP it must be a static method marked with a MonoPInvokeCallback attribute.
         /// </para>
         /// </remarks>
         /// <exception cref="Errors.Wasapi">WASAPI is not available.</exception>

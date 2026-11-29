@@ -16,42 +16,11 @@ using UnityEngine.Profiling;
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
-    internal sealed partial class TouchDrop : NoteDrop, IRendererContainer, IPoolableNote<TouchPoolingInfo, TouchQueueInfo>, INoteQueueMember<TouchQueueInfo>, IMajComponent
+    internal sealed partial class TouchDrop : NoteDrop, IPoolableNote<TouchPoolingInfo, TouchQueueInfo>, INoteQueueMember<TouchQueueInfo>, IMajComponent
     {
         public TouchGroup? GroupInfo { get; set; }
         public TouchQueueInfo QueueInfo { get; set; } = TouchQueueInfo.Default;
-        public RendererStatus RendererState
-        {
-            get => _rendererState;
-            set
-            {
-                if (State < NoteStatus.Inited)
-                {
-                    return;
-                }
 
-                switch (value)
-                {
-                    case RendererStatus.Off:
-                        for (var i = 0; i < _fanRenderers.Length; i++)
-                        {
-                            var renderer = _fanRenderers[i];
-                            renderer.enabled = false;
-                        }                                
-                        break;
-                    case RendererStatus.On:
-                        for (var i = 0; i < _fanRenderers.Length; i++)
-                        {
-                            var renderer = _fanRenderers[i];
-                            renderer.enabled = true;
-                        }
-                        break;
-                    default:
-                        return;
-                }
-                _rendererState = value;
-            }
-        }
 
         bool _isFirework = false;
         /// <summary>
@@ -118,15 +87,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _pointObject.SetActive(true);
             _justBorderObject.SetActive(true);
 
-            Transform.position = new Vector3(0, 0, 0);
+            NoteHelper.Sorting.SetPosition(Transform, Vector3.zero);
             SetFansColor(new Color(1f, 1f, 1f, 0f));
-            SetFansPosition(0.4f);
+            SetFansPosition(TouchFanStartDistance);
 
-            base.SetActive(false);
-            SetFanActive(false);
-            SetJustBorderActive(false);
-            SetPointActive(false);
-            Active = false;
+            SetActiveWithRenderer(false);
 
             for (var i = 0; i < _fanRenderers.Length; i++)
             {
@@ -134,7 +99,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 renderer.enabled = false;
             }
 
-            Transform.localScale *= USERSETTING_TOUCH_SCALE;
+            var scale = Transform.localScale;
+            Transform.localScale = new Vector3(scale.x * USERSETTING_TOUCH_SCALE, scale.y * USERSETTING_TOUCH_SCALE, 1f);
         }
         public void Init(TouchPoolingInfo poolingInfo)
         {
@@ -169,7 +135,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 _buttonPos = null;
             }
-            JudgableRange = new(JudgeTimingWithOffset - 0.15f, JudgeTimingWithOffset + 0.316667f, ContainsType.Closed);
+            JudgableRange = new(JudgeTimingWithOffset - (TOUCH_JUDGE_SEG_1ST_PERFECT_MSEC / 1000f),
+                JudgeTimingWithOffset + (TOUCH_JUDGE_GOOD_AREA_MSEC / 1000f),
+                ContainsType.Closed);
 
             _wholeDuration = MajdataCore.AlphaVisualTiming.GetTouchMotionDuration(Speed);
             _moveDuration = 0.8f * _wholeDuration;
@@ -177,29 +145,24 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             LoadSkin();
 
-            Transform.position = NoteHelper.GetTouchAreaPosition(SensorPos);
+            NoteHelper.Sorting.SetPosition(Transform, NoteHelper.GetTouchAreaPosition(SensorPos));
             //_pointObject.SetActive(false);
             //_justBorderObject.SetActive(false);
 
             SetFansColor(new Color(1f, 1f, 1f, 0f));
-            SetFansPosition(0.4f);
-            RendererState = RendererStatus.Off;
+            SetFansPosition(TouchFanStartDistance);
+            SetActiveWithoutRenderer(true);
 
             for (var i = 0; i < 4; i++)
             {
-                _fanRenderers[i].sortingOrder = SortOrder - (_fanSpriteSortOrder + i);
+                NoteHelper.Sorting.Apply(_fanRenderers[i], NoteHelper.Sorting.NoteLayer.Touch, SortOrder - (_fanSpriteSortOrder + i));
             }
-            _pointRenderer.sortingOrder = SortOrder - _pointBorderSortOrder;
-            _justBorderRenderer.sortingOrder = SortOrder - _justBorderSortOrder;
-
-            SetActive(true);
-            SetFanActive(false);
-            SetJustBorderActive(false);
-            SetPointActive(false);
+            NoteHelper.Sorting.Apply(_pointRenderer, NoteHelper.Sorting.NoteLayer.Touch, SortOrder - _pointBorderSortOrder);
+            NoteHelper.Sorting.Apply(_justBorderRenderer, NoteHelper.Sorting.NoteLayer.Touch, SortOrder - _justBorderSortOrder);
 
             State = NoteStatus.Inited;
         }
-        void End()
+        private void End()
         {
             if (IsEnded)
             {
@@ -208,7 +171,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             State = NoteStatus.End;
 
-            _multTouchHandler.Unregister(SensorPos);
+            _multTouchHandler.Unregister(SensorPos, this);
             var result = new NoteJudgeResult()
             {
                 Grade = JudgeResult,
@@ -218,7 +181,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 IsMine = IsMine
             };
             // disable SpriteRenderer
-            RendererState = RendererStatus.Off;
             SetActive(false);
 
             if (_isFirework && !result.IsMissOrTooFast)
@@ -233,6 +195,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _notePoolManager.Collect(this);
         }
         internal SpriteRenderer[] InheritedSkinRenderers => _fanRenderers;
+        protected override bool IsMineDetail(SpriteRenderer renderer) => renderer == _justBorderRenderer;
         protected override void LoadSkin()
         {
             var skin = MajInstances.SkinManager.GetTouchSkin();
@@ -273,7 +236,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             _justBorderRenderer.sprite = skin.JustBorder;
         }
-        void TooLateCheck()
+        private void TooLateCheck()
         {
             // Too late check
             if (IsEnded || IsJudged || AutoplayMode == AutoplayModeOption.Enable)
@@ -303,7 +266,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 End();
             }
         }
-        void Check()
+        private void Check()
         {
             if (IsEnded || !IsInited)
             {
@@ -355,7 +318,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 End();
             }
         }
-        void MineCheck()
+        private void MineCheck()
         {
             if (!IsMine || IsEnded || !IsInited || IsJudged)
             {
@@ -389,7 +352,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     break;
             }
         }
-        void DJAutoplay()
+        private void DJAutoplay()
         {
             if (IsJudged)
             {
@@ -406,7 +369,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             NoteManager.SimulateSensorClick(SensorPos);
         }
-        void RegisterGrade()
+        private void RegisterGrade()
         {
             if (GroupInfo is not null && !JudgeResult.IsMissOrTooFast())
             {
@@ -436,9 +399,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
                 if ((HasAlphaSV || NoteTimeline.HasHSFor(AlphaNoteType, Timing, AlphaStateEach, IsBreak, IsMine)) && State > NoteStatus.Inited && ThisFrameSec < Timing)
                 {
-                    State = -timing < _moveDuration ? NoteStatus.Running : NoteStatus.Scaling;
+                    if (State != NoteStatus.Running || -timing >= _moveDuration)
+                        State = NoteStatus.Scaling;
                     var visible = -timing < _wholeDuration;
-                    RendererState = visible ? RendererStatus.On : RendererStatus.Off;
                     SetPointActive(visible); SetFanActive(visible);
                     if (!visible) SetFansColor(Color.clear);
                     if (State == NoteStatus.Scaling) SetFansPosition(.4f);
@@ -450,9 +413,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     case NoteStatus.Inited:
                         if (-timing < _wholeDuration)
                         {
-                            if (!IsFake) _multTouchHandler.Register(SensorPos, IsEach, IsBreak);
-                            RendererState = RendererStatus.On;
-                            //_pointObject.SetActive(true);
+                            if (!IsFake) _multTouchHandler.Register(SensorPos, this);
                             SetPointActive(true);
                             SetFanActive(true);
                             State = NoteStatus.Scaling;
@@ -476,14 +437,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     case NoteStatus.Running:
                         {
                             var pow = -Mathf.Exp(8 * (timing * (HasAlphaSV ? .4f : .43f) / _moveDuration) - 0.85f) + 0.42f;
-                            var distance = Mathf.Clamp(pow, 0f, 0.4f);
+                            var distance = Mathf.Clamp(pow * TouchFadeInRatio, 0f, TouchFanStartDistance);
                             if (float.IsNaN(distance))
+                            {
                                 distance = 0f;
+                            }
 
                             if (timing >= 0)
                             {
                                 var _pow = -Mathf.Exp(-0.85f) + 0.42f;
-                                var _distance = Mathf.Clamp(_pow, 0f, 0.4f);
+                                var _distance = Mathf.Clamp(_pow * TouchFadeInRatio, 0f, TouchFanStartDistance);
                                 SetFansPosition(_distance);
                                 SetJustBorderActive(true);
                                 State = NoteStatus.Arrived;
@@ -538,72 +501,57 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             SetPointActive(state);
             Active = state;
         }
-        void SetFanActive(bool state)
+        private void SetActiveWithoutRenderer(bool state)
         {
-            switch (state)
+            base.SetActive(state);
+        }
+        private void SetActiveWithRenderer(bool state)
+        {
+            base.SetActive(state);
+            SetFanActive(state);
+            SetJustBorderActive(state);
+            SetPointActive(state);
+        }
+        private void SetFanActive(bool state)
+        {
+            for(var i = 0; i < _fanRenderers.Length; i++)
             {
-                case true:
-                    foreach (var fanObj in _fans.AsSpan())
-                    {
-                        fanObj.layer = MajEnv.DEFAULT_LAYER;
-                    }
-                    break;
-                case false:
-                    foreach (var fanObj in _fans.AsSpan())
-                    {
-                        fanObj.layer = MajEnv.HIDDEN_LAYER;
-                    }
-                    break;
+                _fanRenderers[i].enabled = state;
             }
         }
-        void SetPointActive(bool state)
+        private void SetPointActive(bool state)
         {
-            switch (state)
-            {
-                case true:
-                    _pointObject.layer = MajEnv.DEFAULT_LAYER;
-                    break;
-                case false:
-                    _pointObject.layer = MajEnv.HIDDEN_LAYER;
-                    break;
-            }
+            _pointRenderer.enabled = state;
         }
-        void SetJustBorderActive(bool state)
+        private void SetJustBorderActive(bool state)
         {
-            switch (state)
-            {
-                case true:
-                    _justBorderObject.layer = MajEnv.DEFAULT_LAYER;
-                    break;
-                case false:
-                    _justBorderObject.layer = MajEnv.HIDDEN_LAYER;
-                    break;
-            }
+            _justBorderRenderer.enabled = state;
         }
 
-        void SetFansPosition(in float distance)
+        private void SetFansPosition(in float distance)
         {
             for (var i = 0; i < 4; i++)
             {
                 var pos = (0.226f + distance) * GetAngle(i);
+                pos.z = _fanTransforms[i].localPosition.z;
                 _fanTransforms[i].localPosition = pos;
             }
         }
-        Vector3 GetAngle(int index)
+        private Vector3 GetAngle(int index)
         {
             var angle = index * (Mathf.PI / 2);
             return new Vector3(Mathf.Sin(angle), Mathf.Cos(angle));
         }
-        void SetFansColor(Color color)
+        private void SetFansColor(Color color)
         {
             foreach (var fan in _fanRenderers) fan.color = color;
         }
-        void SetFansSprite(Sprite sprite)
+        private void SetFansSprite(Sprite sprite)
         {
             for (var i = 0; i < 4; i++)
                 _fanRenderers[i].sprite = sprite;
         }
-        void SetFansMaterial(Material material)
+        private void SetFansMaterial(Material material)
         {
             for (var i = 0; i < 4; i++)
                 _fanRenderers[i].sharedMaterial = material;
@@ -637,6 +585,5 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 AudioEffMana.PlayHanabiSound();
             }
         }
-        RendererStatus _rendererState = RendererStatus.Off;
     }
 }

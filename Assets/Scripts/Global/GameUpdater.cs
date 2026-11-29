@@ -76,6 +76,9 @@ namespace MajdataPlay
         {
             // Time Update
             MajTimeline.OnPreUpdate();
+            var game = SceneSwitcher.CurrentScene == MajScenes.Game ? Majdata<GamePlayManager>.Instance : null;
+            // Input remapping and rendering must sample the same song time.
+            game?.AudioTimeUpdate();
             InputManager.OnPreUpdate();
             _dummyTouchPanelRenderer.OnPreUpdate();
             try
@@ -83,7 +86,7 @@ namespace MajdataPlay
                 switch (SceneSwitcher.CurrentScene)
                 {
                     case MajScenes.Game:
-                        Majdata<GamePlayManager>.Instance?.OnPreUpdate();
+                        game?.OnPreUpdate();
                         break;
                 }
             }

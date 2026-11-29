@@ -14,6 +14,8 @@ namespace MajdataPlay.IO
         private AudioClip? _audioClip;
         private AudioSource? _audioSource;
         private GameObject _gameObject;
+        readonly bool _ownsGameObject;
+        internal AudioSource NoiseFilterSource => _audioSource!;
         public override bool IsLoop
         {
             get
@@ -58,7 +60,7 @@ namespace MajdataPlay.IO
             set
             {
                 ThrowIfDisposed();
-                var volume = value.Clamp(0, 1) * MajEnv.Settings.Audio.Volume.Global.Clamp(0, 1);
+                var volume = value.Clamp(0, 1) * MajEnv.UserSettings.Volume.Global.Clamp(0, 1);
                 _audioSource!.volume = volume;
             }
         }
@@ -90,10 +92,12 @@ namespace MajdataPlay.IO
                 return _audioSource!.isPlaying;
             }
         }
-        public UnityAudioSample(AudioClip audioClip, GameObject gameObject)
+        public UnityAudioSample(AudioClip audioClip, GameObject gameObject, bool isolated = false)
         {
             this._audioClip = audioClip;
-            this._gameObject = gameObject;
+            _ownsGameObject = isolated;
+            this._gameObject = isolated ? new GameObject("Music audio") : gameObject;
+            if (isolated) this._gameObject.transform.SetParent(gameObject.transform, false);
             this._audioClip.LoadAudioData();
             _audioSource = this._gameObject.AddComponent<AudioSource>();
             _audioSource.clip = audioClip;
@@ -144,6 +148,7 @@ namespace MajdataPlay.IO
                 _audioSource!.Stop();
                 _audioClip!.UnloadAudioData();
                 UnityEngine.Object.Destroy(_audioSource);
+                if (_ownsGameObject) UnityEngine.Object.Destroy(_gameObject);
                 UnityEngine.Object.DestroyImmediate(_audioClip, true);
             });
         }
@@ -160,13 +165,14 @@ namespace MajdataPlay.IO
                 _audioSource!.Stop();
                 _audioClip!.UnloadAudioData();
                 UnityEngine.Object.Destroy(_audioSource);
+                if (_ownsGameObject) UnityEngine.Object.Destroy(_gameObject);
                 UnityEngine.Object.DestroyImmediate(_audioClip, true);
 
                 _audioClip = null;
                 _audioSource = null;
             }
         }
-        public static UnityAudioSample Create(string filePath, GameObject gameObject)
+        public static UnityAudioSample Create(string filePath, GameObject gameObject, bool isolated = false)
         {
             filePath = filePath.Replace('\\', '/');
             string encoded = System.Uri.EscapeUriString(filePath);
@@ -177,13 +183,13 @@ namespace MajdataPlay.IO
                 www.SendWebRequest();
                 while (!www.isDone) ;
                 var myClip = DownloadHandlerAudioClip.GetContent(www);
-                return new UnityAudioSample(myClip, gameObject)
+                return new UnityAudioSample(myClip, gameObject, isolated)
                 {
                     CanSeek = filePath.StartsWith("file://"),
                 };
             }
         }
-        public static async UniTask<UnityAudioSample> CreateAsync(string filePath, GameObject gameObject)
+        public static async UniTask<UnityAudioSample> CreateAsync(string filePath, GameObject gameObject, bool isolated = false)
         {
             filePath = filePath.Replace('\\', '/');
             string encoded = System.Uri.EscapeUriString(filePath);
@@ -193,7 +199,7 @@ namespace MajdataPlay.IO
                 www.SetRequestHeader("User-Agent", MajEnv.HTTP_USER_AGENT);
                 await www.SendWebRequest();
                 var myClip = DownloadHandlerAudioClip.GetContent(www);
-                return new UnityAudioSample(myClip, gameObject)
+                return new UnityAudioSample(myClip, gameObject, isolated)
                 {
                     CanSeek = filePath.StartsWith("file://")
                 };

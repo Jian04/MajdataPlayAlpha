@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using ManagedBass.Interop;
 
 namespace ManagedBass.Mix
 {
@@ -768,30 +769,54 @@ namespace ManagedBass.Mix
         /// If the channel is subsequently plugged back into a mixer, the previous syncs will not still be set on it.
         /// Syncs set via <see cref="Bass.ChannelSetSync" /> are unaffected.
         /// </para>
+        /// <para>
+        /// ManagedBass holds a reference to <paramref name="Procedure"/> like <see cref="Bass.ChannelSetSync" /> does, until the source channel is freed or the sync is removed or has fired for the last time.
+        /// BASS calls it through a static trampoline, so it can be any delegate, also on AOT runtimes such as IL2CPP.
+        /// </para>
         /// </remarks>
         /// <exception cref="Errors.Handle">The channel is not plugged into a mixer.</exception>
         /// <exception cref="Errors.Type">An illegal <paramref name="Type" /> was specified.</exception>
         /// <exception cref="Errors.Parameter">An illegal <paramref name="Parameter" /> was specified.</exception>
         public static int ChannelSetSync(int Handle, SyncFlags Type, long Parameter, SyncProcedure Procedure, IntPtr User = default(IntPtr))
         {
-            // Define a dummy SyncProcedure for OneTime syncs.
-            var proc = Type.Has(SyncFlags.Onetime)
-                ? ((I, Channel, Data, Ptr) =>
-                {
-                    Procedure(I, Channel, Data, Ptr);
-                    ChannelReferences.Remove(Channel, I);
-                }) : Procedure;
+            if (Procedure == null)
+                return BASS_Mixer_ChannelSetSync(Handle, Type, Parameter, null, User);
 
-            var h = BASS_Mixer_ChannelSetSync(Handle, Type, Parameter, proc, User);
+            var context = new CallbackContext<SyncProcedure>(Procedure, User, Bass.GetSyncLifetime(Type));
+            var h = BASS_Mixer_ChannelSetSync(Handle, Type, Parameter, Bass.SyncTrampoline, context.Id);
 
-            if (h != 0)
-                ChannelReferences.Add(Handle, h, proc);
+            if (h == 0)
+                context.Release();
+            else ChannelReferences.Add(Handle, h, context);
 
             return h;
         }
 
         [DllImport(DllName)]
         static extern int BASS_Mixer_ChannelSetSync(int Handle, int Type, long Parameter, SyncProcedureEx Procedure, IntPtr User);
+
+        /// <summary>
+        /// Keeps the static extended sync trampoline alive while BASS can call it.
+        /// </summary>
+        static readonly SyncProcedureEx SyncExTrampoline = OnSyncEx;
+
+        /// <summary>
+        /// Routes an extended sync callback to the procedure registered by <see cref="ChannelSetSync(int,SyncFlags,long,SyncProcedureEx,IntPtr)" />.
+        /// </summary>
+        /// <param name="Handle">The sync handle.</param>
+        /// <param name="Channel">The source channel the sync occurred on.</param>
+        /// <param name="Data">Additional data associated with the sync's occurrence.</param>
+        /// <param name="User">The <see cref="CallbackContext.Id"/> of the sync's context.</param>
+        /// <param name="Offset">The position of the sync occurrence within the current update cycle, converted to the mixer stream position.</param>
+        [MonoPInvokeCallback(typeof(SyncProcedureEx))]
+        static void OnSyncEx(int Handle, int Channel, int Data, IntPtr User, long Offset)
+        {
+            if (!CallbackContext<SyncProcedureEx>.TryGet(User, out var context))
+                return;
+
+            context.Procedure(Handle, Channel, Data, context.User, Offset);
+            context.ReleaseAfterCall(Channel, Handle);
+        }
 
         /// <summary>
         /// Sets up an extended synchronizer on a mixer source channel.
@@ -828,24 +853,25 @@ namespace ManagedBass.Mix
         /// If the channel is subsequently plugged back into a mixer, the previous syncs will not still be set on it.
         /// Syncs set via <see cref="Bass.ChannelSetSync" /> are unaffected.
         /// </para>
+        /// <para>
+        /// ManagedBass holds a reference to <paramref name="Procedure"/> like <see cref="Bass.ChannelSetSync" /> does, until the source channel is freed or the sync is removed or has fired for the last time.
+        /// BASS calls it through a static trampoline, so it can be any delegate, also on AOT runtimes such as IL2CPP.
+        /// </para>
         /// </remarks>
         /// <exception cref="Errors.Handle">The channel is not plugged into a mixer.</exception>
         /// <exception cref="Errors.Type">An illegal <paramref name="Type" /> was specified.</exception>
         /// <exception cref="Errors.Parameter">An illegal <paramref name="Parameter" /> was specified.</exception>
         public static int ChannelSetSync(int Handle, SyncFlags Type, long Parameter, SyncProcedureEx Procedure, IntPtr User = default(IntPtr))
         {
-            // Define a dummy SyncProcedureEx for OneTime syncs.
-            var proc = Type.Has(SyncFlags.Onetime)
-                ? ((I, Channel, Data, Ptr, Offset) =>
-                {
-                    Procedure(I, Channel, Data, Ptr, Offset);
-                    ChannelReferences.Remove(Channel, I);
-                }) : Procedure;
+            if (Procedure == null)
+                return BASS_Mixer_ChannelSetSync(Handle, (int)Type | 0x1000000, Parameter, null, User);
 
-            var h = BASS_Mixer_ChannelSetSync(Handle, (int)Type | 0x1000000, Parameter, proc, User);
+            var context = new CallbackContext<SyncProcedureEx>(Procedure, User, Bass.GetSyncLifetime(Type));
+            var h = BASS_Mixer_ChannelSetSync(Handle, (int)Type | 0x1000000, Parameter, SyncExTrampoline, context.Id);
 
-            if (h != 0)
-                ChannelReferences.Add(Handle, h, proc);
+            if (h == 0)
+                context.Release();
+            else ChannelReferences.Add(Handle, h, context);
 
             return h;
         }

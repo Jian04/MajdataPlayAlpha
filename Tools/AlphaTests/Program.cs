@@ -229,7 +229,7 @@ static class Program
             foreach(var example in MajdataCore.AlphaCommandExamples.Examples(command.name).Split(" / "))
             {
                 var sample=AlphaSimaiParser.ParseChart("","","(120){4}"+example+"1,");
-                var expected=command.name=="OUTERBRIGHTNESS" || command.name=="JUDGELINE" && (example.Contains("*3") || example.Contains("*(3")) ? 1 : 0;
+                var expected=command.name=="OUTERBRIGHTNESS" ? 1 : 0;
                 Assert(AlphaSimaiParser.GetWarnings(sample).Count==expected,"ViewAlpha help example compatibility: "+example);
                 Assert(sample.NoteTimings.Length==1 && sample.NoteTimings[0].Notes.Length==1,"Help example removed normal notes: "+example);
             }
@@ -570,8 +570,8 @@ static class Program
         Near(resetBrightness.DisplayValue("INNERBRIGHTNESS",2,.37f)!.Value,.585,"Default fade midpoint incorrect");
         Near(resetBrightness.DisplayValue("INNERBRIGHTNESS",3,.37f)!.Value,.37,"Default final brightness incorrect");
         Near(resetBrightness.DisplayValue("INNERBRIGHTNESS",.5,.37f)!.Value,.585,"Default seek retains future reset");
-        var unsupportedLineStyle=AlphaSimaiParser.ParseChart("","","(120){4}<JUDGELINE*3>1,");
-        Assert(unsupportedLineStyle.NoteTimings.Length==1 && AlphaSimaiParser.GetWarnings(unsupportedLineStyle).Count==1,"unsupported judge line style should warn and preserve notes");
+        var viewLineStyle=AlphaSimaiParser.ParseChart("","","(120){4}<JUDGELINE*3>1,");
+        Assert(viewLineStyle.NoteTimings.Length==1 && AlphaSimaiParser.GetWarnings(viewLineStyle).Count==0,"View line style should enable the native Play line and preserve notes");
         var boundary = AlphaSimaiParser.ParseChart("", "", "(190){4}1,1,1,<COLOR*00BBFF>3h[8:1]/5h[8:1],");
         var firstColored = boundary.NoteTimings[3];
         Assert(AlphaSimaiParser.GetTimeline(boundary).Color("hold", (float)firstColored.Timing, -1, true, false, false) == 0x00BBFF, "COLOR lost on float timestamp boundary");

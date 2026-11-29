@@ -1,10 +1,12 @@
-﻿// ActiveBlock/BlockCompose/EdgeMask/GlowMask arithmetic adapted from
+// ActiveBlock/BlockCompose/EdgeMask/GlowMask arithmetic adapted from
 // https://github.com/Phira-Pro/Phira-Pro/tree/main/prpr/src/core (GPL-3.0).
 Shader "Hidden/AlphaNoiseComposite"
 {
     Properties {
         _MainTex("Scene",2D)="white" {}
         _Styles("Zone styles",2D)="red" {}
+        _TouchHover("Touch hover",2D)="black" {}
+        _TouchNoise("Touch noise",2D)="gray" {}
         _Masks("Zone masks",2D)="black" {}
         _DisplaceTex("Displacement",2D)="gray" {}
         _SparkTex("Edge sparks",2D)="black" {}
@@ -18,6 +20,8 @@ Shader "Hidden/AlphaNoiseComposite"
         CGINCLUDE
         #include "UnityCG.cginc"
         sampler2D _MainTex,_DisplaceTex,_SparkTex,_Masks,_Styles;
+        sampler2D _TouchHover,_TouchNoise;
+        int _NoiseTouchCount; float4 _NoiseTouches[33];
         float4 _MainTex_TexelSize,_OutputSize;
         float _ZoneTime,_FirstRing,_GlowWeight,_AlphaClipSpace; float4 _BlitScaleBias,_PlayfieldRect;
         struct v2f { float4 vertex:SV_POSITION; float2 uv:TEXCOORD0; };
@@ -66,12 +70,76 @@ Shader "Hidden/AlphaNoiseComposite"
             return c.z*lerp(float3(1,1,1),saturate(p-1),c.y);
         }
         float3 overlay(float3 a,float3 b) { return lerp(2*a*b,1-2*(1-a)*(1-b),step(.5,a)); }
+
+        // Touch layer adapted from Phira-Pro's block_touch.rs and block_shader_full.frag.
+        float touchMask(float2 uv,float2 baseSize,float aspect)
+        {
+            uv=(floor(uv*baseSize)+.5)/baseSize;
+            float mask=0;
+            [loop] for(int k=0;k<_NoiseTouchCount;k++)
+            {
+                float4 touch=_NoiseTouches[k];
+                float2 spriteUV=(uv-touch.xy)*float2(aspect,1)/(touch.w*touch.z)+.5;
+                if(all(spriteUV>=0) && all(spriteUV<=1))
+                {
+                    float4 sprite=tex2D(_TouchHover,spriteUV);
+                    mask=round(saturate(sprite.r*sprite.a+mask*(1-sprite.a))*255)/255;
+                }
+            }
+            return mask;
+        }
+
+        float touchHash(float2 seed)
+        {
+            seed+=dot(seed.xyx,seed.yxx+33.33);
+            return frac(seed.x*(seed.x+seed.y));
+        }
+
+        float2 touchDirection(float tick)
+        {
+            float seed=frac(tick*.1031);
+            return float2(touchHash(float2(seed,.381470025)),touchHash(float2(seed,.93821007)))*2-1;
+        }
+
+        float3 touchEffect(float2 uv,float2 baseSize,float3 tint)
+        {
+            const float2 direction=float2(.70710678,.70710678);
+            const float2 perpendicular=float2(-.70710678,.70710678);
+            float aspect=_OutputSize.x/_OutputSize.y;
+            if(touchMask(uv,baseSize,aspect)<=0) return 0;
+
+            float2 displacementUV=uv*float2(.55,.3);
+            float scroll=_ZoneTime/20*2.9;
+            float2 first=(floor((displacementUV+direction*scroll)*_OutputSize.xy/8)+.5)*8/_OutputSize.xy;
+            float2 second=(floor((displacementUV+perpendicular*scroll)*_OutputSize.xy/8)+.5)*8/_OutputSize.xy;
+            float2 warp=(direction*(noise(first)-.5)+perpendicular*(noise(second)-.5))*.08;
+            float hover=touchMask(uv+warp,baseSize,aspect);
+
+            float cycle=_ZoneTime*60;
+            float tick=floor(cycle);
+            float2 drift=lerp(touchDirection(tick),touchDirection(tick+1),smoothstep(0,1,frac(cycle)));
+            float2 noiseUV=uv*float2(1.5,1.46)+drift*.03;
+            float2 jitter=(tex2D(_TouchNoise,mirrorUV(noiseUV)).rg*2-1)*.11;
+            float2 position=(uv*float2(aspect,1)+jitter)/.11;
+            float2 cell=floor(position);
+            float phase=_ZoneTime*9.3;
+            float2 seed=frac((cell+floor(phase))*.1031);
+            float2 nextSeed=frac((cell+floor(phase)+1)*.1031);
+            float2 from=float2(touchHash(seed),touchHash(frac((cell.yx+floor(phase)+17.17)*.1031)));
+            float2 to=float2(touchHash(nextSeed),touchHash(frac((cell.yx+floor(phase)+18.17)*.1031)));
+            float2 cellCenter=lerp(from,to,smoothstep(0,1,frac(phase)));
+            float pattern=smoothstep(.34,.97,length(frac(position)-cellCenter));
+            float3 grain=smoothstep(-.52,1.48,hover)*saturate(pattern*(1+tint));
+            float3 glow=smoothstep(0,1,hover)*tint;
+            return saturate(overlay(grain,glow))+glow*.5;
+        }
+
         float4 active(v2f i):SV_Target
         {
             float4 scene=tex2D(_MainTex,i.uv);
             if(_AlphaClipSpace>.5 && (i.uv.x<_PlayfieldRect.x || i.uv.y<_PlayfieldRect.y || i.uv.x>_PlayfieldRect.z || i.uv.y>_PlayfieldRect.w)) return scene;
             float4 masks=tex2D(_Masks,i.uv);
-            // Native Compose and Edge use point-sampled 1/8 and 1/4 camera
+            // Native Compose and Edge use positionUV-sampled 1/8 and 1/4 camera
             // pixels respectively; only Glow interpolates at full resolution.
             float2 baseSize=max(1,floor(_OutputSize.xy/8));
             float2 effectSize=baseSize*2;
@@ -105,7 +173,13 @@ Shader "Hidden/AlphaNoiseComposite"
             region+=lerp(style.rgb,1,.33018857)*edge*.8;
             region+=lerp(style.rgb,1,.17924517)*effectiveGlow*.8;
             float alpha=fill*.667+edge*.8+effectiveGlow*.8;
-            return float4(region*style.a+scene.rgb*(1-alpha*style.a),scene.a);
+            float3 result=region*style.a+scene.rgb*(1-alpha*style.a);
+            [branch] if(_NoiseTouchCount>0 && fill>0)
+            {
+                float3 tint=saturate((style.rgb-84.0/255.0)/(1-84.0/255.0));
+                result+=touchEffect(i.uv,baseSize,tint)*fill*style.a;
+            }
+            return float4(result,scene.a);
         }
         ENDCG
         Pass { CGPROGRAM

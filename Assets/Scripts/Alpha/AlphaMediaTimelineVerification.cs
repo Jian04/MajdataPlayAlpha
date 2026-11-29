@@ -76,7 +76,7 @@ namespace MajdataPlay.Editor
                         throw new Exception("Imported skin differs from the supplied pack: " + relative);
                 }
             }
-            if (MajInstances.VersionName != MajdataPlay.Alpha.AlphaVersion.Name) throw new Exception("Alpha display version differs from the build version");
+            if (MajdataPlay.Alpha.AlphaVersion.DisplayName != "0.6.2 (2.1.2)") throw new Exception("Alpha display version differs from the build version");
             Debug.Log("ALPHA EDIT TIMELINE CHECK PASS: saved project, track/PV offsets, source trims, silent gaps/tail, overlapping tracks, gain/fades, speed-independent video time, cancellation; supplied Hold/judge sprites; " + MajdataPlay.Alpha.AlphaVersion.Name);
         }
     }

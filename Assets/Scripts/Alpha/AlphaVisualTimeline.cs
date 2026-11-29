@@ -30,7 +30,7 @@ namespace MajdataPlay.Alpha
         }
 
         static readonly HashSet<string> Types = new(StringComparer.OrdinalIgnoreCase)
-            { "tap", "hold", "star", "slide", "slidestar", "touch", "touchhold", "each", "break", "mine", "blockarea" };
+            { "tap", "hold", "star", "slide", "slidestar", "touch", "touchhold", "each", "break", "mine", "blockarea", "tapline" };
         internal readonly Dictionary<MajSimai.SimaiNote, AlphaVisualTimeline> NoteOverrides = new();
         internal readonly Dictionary<MajSimai.SimaiNote, (double Bpm, float HS, bool Each)> NoteContexts = new();
         internal IEnumerable<Change> Changes => _changes;
@@ -47,6 +47,7 @@ namespace MajdataPlay.Alpha
         readonly bool _hasBirthMotion;
         readonly Dictionary<(int Sensor, double Time), Change> noiseChanges = new();
         public bool HasSkinEffects { get; }
+        readonly bool _hasColor, _hasAlpha, _hasSize, _hasAngle;
         public readonly NoiseZoneTimeline Noise = new();
         public NoiseZoneEvent[] NoiseEvents { get; }
         public bool HasNoise => NoiseEvents.Length != 0;
@@ -59,7 +60,13 @@ namespace MajdataPlay.Alpha
             if (NeedsTrailHistory(time)) return true;
             foreach (var effect in _effects)
             {
+                if (effect.Key is "Rotate" or "Vignette") continue;
                 var value = effect.Key == "Kaleidoscope" ? KaleidoscopeVisibility(time) : effect.Value.Evaluate(time, out _);
+                if (effect.Key == "Flip")
+                {
+                    effect.Value.Evaluate(time, out var flip);
+                    if (flip?.flipNotesOnly == true) continue;
+                }
                 if (Math.Abs(value) > .0001f) return true;
             }
             return false;
@@ -103,9 +110,14 @@ namespace MajdataPlay.Alpha
             NoiseEvents = _changes.Where(c=>c.Command==Kind.Noise).Select(c=>new NoiseZoneEvent(c.Sensor,c.Time,c.Value,c.ValueY)).ToArray();
             NoiseEnd = HasNoise ? NoiseEvents.Max(zone => zone.End) : double.NegativeInfinity;
             Noise.Configure(NoiseEvents);
-            HasSkinEffects = _changes.Any(x => x.Command == Kind.Color || x.Command == Kind.Alpha || x.Command == Kind.Size || x.Command == Kind.Angle);
+            _hasColor = _changes.Any(x => x.Command == Kind.Color);
+            _hasAlpha = _changes.Any(x => x.Command == Kind.Alpha);
+            _hasSize = _changes.Any(x => x.Command == Kind.Size);
+            _hasAngle = _changes.Any(x => x.Command == Kind.Angle);
+            HasSkinEffects = _hasColor || _hasAlpha || _hasSize || _hasAngle;
             _hasFake = _changes.Any(x => x.Command == Kind.Fake);
             pvRotation = new AlphaEffectTrack(_changes.Where(x => x.Command == Kind.Effect && x.Effect.effect == "Rotate").Select(x => x.Effect.ForPV()).ToList(), true);
+            pvMovement = new AlphaEffectTrack(_changes.Where(x => x.Command == Kind.Effect && x.Effect.effect == "Move").Select(x => x.Effect.ForPV()).ToList(), true);
             foreach (var group in _changes.Where(x => x.Command == Kind.Effect).GroupBy(x => x.Effect.effect))
                 _effects[group.Key] = new AlphaEffectTrack(group.Select(x => x.Effect).ToList(),
                     group.Key == "Flash" || group.Key == "Vignette" || group.Key == "Zoom" || group.Key == "Hue" || group.Key == "Tint" || group.Key == "Move" || group.Key == "Rotate" || group.Key == "Shake" || AlphaExtraFilters.Find(group.Key) != null);
@@ -212,6 +224,8 @@ namespace MajdataPlay.Alpha
         public float KaleidoscopeVisibility(float time) => kaleidoscopeVisibility.Evaluate(time);
         private AlphaEffectTrack pvRotation;
         public float RotationForPV(float time) => pvRotation == null ? 0 : pvRotation.Evaluate(time);
+        readonly AlphaEffectTrack pvMovement;
+        public void MovementForPV(float time, out float x, out float y) => pvMovement.EvaluateVector(time, out x, out y);
         public void ScreenMove(float time, out float x, out float y)
         {
             x = y = 0;
@@ -240,6 +254,8 @@ namespace MajdataPlay.Alpha
             return AlphaVisualTiming.GetScrollProgress(curve, start, length, now);
         }
         public bool HasSlideSV => _scroll.ContainsKey("$slide");
+        internal float SlideMultiplier(double time) => _scroll.TryGetValue("$slide", out var curve)
+            ? AlphaVisualTiming.GetMultiplier(curve, time) : 1;
 
         public float HSpeed(string type, double time, float fallback, bool each, bool brk, bool mine) =>
             State(Kind.HS, type, time, time, each, brk, mine) is { } state ? state.Transition?.from ?? state.Value : fallback;
@@ -342,21 +358,39 @@ namespace MajdataPlay.Alpha
             Resolve(kind, type, true, now, each, brk, mine)
             ?? Resolve(kind, type, false, noteTime, each, brk, mine)
             ?? (kind == Kind.Color && mine || kind == Kind.HS && type == "slide" || kind == Kind.Angle && (type is "slide" or "slidestar" or "blockarea") || type == "blockarea" && (kind is Kind.Color or Kind.Alpha or Kind.Size) ? null : Lookup(kind, "", true, now) ?? Lookup(kind, "", false, noteTime));
-        public uint? Color(string type, double noteTime, double now, bool each, bool brk, bool mine)
+        public uint? Color(string type, double noteTime, double now, bool each, bool brk, bool mine) =>
+            Color(type, noteTime, now, each, brk, mine, out _);
+
+        public uint? Color(string type, double noteTime, double now, bool each, bool brk, bool mine, out float strength)
         {
+            strength = 1;
+            if (!_hasColor) return null;
             var state = State(Kind.Color, type, noteTime, now, each, brk, mine);
             if (state == null) return null;
             if (state.Transition == null) return state.RGB;
-            var color = state.Transition.EvaluateColor(now - AnimationOrigin(state, type, noteTime, each, brk, mine));
+            var elapsed = now - AnimationOrigin(state, type, noteTime, each, brk, mine);
+            if (state.Transition.fromUntinted)
+            {
+                strength = Clamp(state.Transition.Progress(elapsed));
+                if (strength <= 0) return null;
+            }
+            var color = state.Transition.EvaluateColor(elapsed);
             return (uint)Math.Round(Clamp(color.R) * 255) << 16 |
                 (uint)Math.Round(Clamp(color.G) * 255) << 8 | (uint)Math.Round(Clamp(color.B) * 255);
         }
-        public float Alpha(string type, double noteTime, double now, bool each, bool brk, bool mine) =>
-            Clamp(Scalar(Kind.Alpha, type, noteTime, now, each, brk, mine, 1));
+        public float Alpha(string type, double noteTime, double now, bool each, bool brk, bool mine, string appearanceType = null)
+        {
+            if (!_hasAlpha) return 1;
+            if (type != "tapline") return Clamp(Scalar(Kind.Alpha, type, noteTime, now, each, brk, mine, 1));
+            var arc = Lookup(Kind.Alpha, type, true, now) ?? Lookup(Kind.Alpha, type, false, noteTime);
+            return arc == null ? Clamp(Scalar(Kind.Alpha, appearanceType ?? "tap", noteTime, now, each, brk, mine, 1)) : Clamp(arc.Transition?.Evaluate(
+                now - AnimationOrigin(arc, appearanceType ?? type, noteTime, each, brk, mine)) ?? arc.Value);
+        }
         public float Angle(string type, double noteTime, double now, bool each, bool brk, bool mine) =>
-            Scalar(Kind.Angle, type, noteTime, now, each, brk, mine, 0);
+            _hasAngle ? Scalar(Kind.Angle, type, noteTime, now, each, brk, mine, 0) : 0;
         public (float X, float Y) Size(string type, double noteTime, double now, bool each, bool brk, bool mine)
         {
+            if (!_hasSize) return (1, 1);
             var state = Resolve(Kind.Size, type, true, now, each, brk, mine)
                 ?? (type != "slide" && type != "blockarea" ? Lookup(Kind.Size, "", true, now) : null)
                 ?? Resolve(Kind.Size, type, false, noteTime, each, brk, mine)
@@ -412,6 +446,7 @@ namespace MajdataPlay.Alpha
                 var value = (equals < 0 ? part : part.Substring(equals + 1)).Trim();
                 value = UnwrapScalar(value);
                 if (equals >= 0 && (!Types.Contains(type) || kind == Kind.SV && type == "slidestar" ||
+                    type == "tapline" && kind != Kind.Alpha ||
                     type == "blockarea" && !(kind is Kind.SV or Kind.HS or Kind.Color or Kind.Size or Kind.Alpha)))
                     throw new FormatException($"{prefix} 未知音符类型：{type}（位置 {position + 1}）");
                 if (body.Contains("=") && equals < 0) throw new FormatException($"{prefix} 类型参数必须为 类型=值");

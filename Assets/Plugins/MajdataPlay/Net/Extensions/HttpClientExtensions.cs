@@ -100,8 +100,9 @@ namespace MajdataPlay.Net
             var response = await client.SendAsync(request, completionOption, token);
 
             // Verify if the server actually supports partial content (HTTP 206)
-            if (response.StatusCode == HttpStatusCode.OK)
+            if (response.StatusCode == HttpStatusCode.OK && !allowFullResponse)
             {
+                response.Dispose();
                 throw new NotSupportedException("The server does not support partial downloads (HTTP 206 was not returned).");
             }
 
@@ -123,9 +124,8 @@ namespace MajdataPlay.Net
 
             using var contentStream = await response.Content.ReadAsStreamAsync();
 
-            using (var lease = ArrayLease<byte>.Rent(8192, false))
+            using (var buffer = Pool<byte>.Rent(8192))
             {
-                var buffer = lease.Array;
                 int bytesRead;
 
                 while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length, token)) > 0)

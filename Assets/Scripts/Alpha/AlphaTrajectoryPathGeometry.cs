@@ -26,6 +26,16 @@ internal static class AlphaTrajectoryPathGeometry
             }
             var start = Resolve(segment.start, segment.startPosition, segment.startIsDZone);
             var end = Resolve(segment.end, segment.endPosition, segment.endIsDZone);
+            if ((start.Area != 'K' || end.Area != 'K' || start.IsDZone || end.IsDZone) &&
+                (segment.shape.StartsWith("<", StringComparison.Ordinal) ||
+                 segment.shape.StartsWith(">", StringComparison.Ordinal)))
+            {
+                AppendArc(result,
+                    Position(start.Area, start.Position, start.IsDZone),
+                    Position(end.Area, end.Position, end.IsDZone),
+                    segment.shape, start.Position, result.Count == 0 ? 0 : 1);
+                continue;
+            }
             if (segment.shape is "P" or "Q" && segment.hasMiddle)
             {
                 var orbit = Resolve(
@@ -103,14 +113,6 @@ internal static class AlphaTrajectoryPathGeometry
                 AppendLine(result, startPoint, endPoint, first,
                     SamplesPerSegment);
             }
-            return;
-        }
-
-        if ((start.Area != 'K' || end.Area != 'K') &&
-            (segment.shape.StartsWith("<", StringComparison.Ordinal) ||
-             segment.shape.StartsWith(">", StringComparison.Ordinal)))
-        {
-            AppendArc(result, startPoint, endPoint, segment.shape, start.Position, first);
             return;
         }
 

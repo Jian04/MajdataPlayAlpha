@@ -56,15 +56,17 @@ namespace ManagedBass.Aac
         }
 
         [DllImport(DllName)]
-        static extern int BASS_AAC_StreamCreateFileUser(StreamSystem system, BassFlags flags, [In, Out] FileProcedures procs, IntPtr user);
+        static extern int BASS_AAC_StreamCreateFileUser(StreamSystem system, BassFlags flags, ref FileProcedurePointers procs, IntPtr user);
 
         /// <summary>Create a stream using User File Procedures.</summary>
         public static int CreateStream(StreamSystem System, BassFlags Flags, FileProcedures Procedures, IntPtr User = default(IntPtr))
         {
-            var h = BASS_AAC_StreamCreateFileUser(System, Flags, Procedures, User);
+            var context = FileProcedureTrampolines.Register(Procedures, User, out var pointers);
+            var h = BASS_AAC_StreamCreateFileUser(System, Flags, ref pointers, context.Id);
 
-            if (h != 0)
-                ChannelReferences.Add(h, 0, Procedures);
+            if (h == 0)
+                context.Release();
+            else ChannelReferences.Add(h, 0, context);
 
             return h;
         }
@@ -75,10 +77,15 @@ namespace ManagedBass.Aac
         /// <summary>Create a stream from Url.</summary>
         public static int CreateStream(string Url, int Offset, BassFlags Flags, DownloadProcedure Procedure, IntPtr User = default(IntPtr))
         {
-            var h = BASS_AAC_StreamCreateURL(Url, Offset, Flags | BassFlags.Unicode, Procedure, User);
+            if (Procedure == null)
+                return BASS_AAC_StreamCreateURL(Url, Offset, Flags | BassFlags.Unicode, null, User);
 
-            if (h != 0)
-                ChannelReferences.Add(h, 0, Procedure);
+            var context = new CallbackContext<DownloadProcedure>(Procedure, User);
+            var h = BASS_AAC_StreamCreateURL(Url, Offset, Flags | BassFlags.Unicode, Bass.DownloadTrampoline, context.Id);
+
+            if (h == 0)
+                context.Release();
+            else ChannelReferences.Add(h, 0, context);
 
             return h;
         }
@@ -108,15 +115,17 @@ namespace ManagedBass.Aac
         }
 
         [DllImport(DllName)]
-        static extern int BASS_MP4_StreamCreateFileUser(StreamSystem system, BassFlags flags, [In, Out] FileProcedures procs, IntPtr user);
+        static extern int BASS_MP4_StreamCreateFileUser(StreamSystem system, BassFlags flags, ref FileProcedurePointers procs, IntPtr user);
 
         /// <summary>Create a stream using User File Procedures.</summary>
         public static int CreateMp4Stream(StreamSystem System, BassFlags Flags, FileProcedures Procedures, IntPtr User = default(IntPtr))
         {
-            var h = BASS_MP4_StreamCreateFileUser(System, Flags, Procedures, User);
+            var context = FileProcedureTrampolines.Register(Procedures, User, out var pointers);
+            var h = BASS_MP4_StreamCreateFileUser(System, Flags, ref pointers, context.Id);
 
-            if (h != 0)
-                ChannelReferences.Add(h, 0, Procedures);
+            if (h == 0)
+                context.Release();
+            else ChannelReferences.Add(h, 0, context);
 
             return h;
         }
@@ -127,10 +136,15 @@ namespace ManagedBass.Aac
         /// <summary>Create a stream from Url.</summary>
         public static int CreateMp4Stream(string Url, int Offset, BassFlags Flags, DownloadProcedure Procedure, IntPtr User = default(IntPtr))
         {
-            var h = BASS_MP4_StreamCreateURL(Url, Offset, Flags | BassFlags.Unicode, Procedure, User);
+            if (Procedure == null)
+                return BASS_MP4_StreamCreateURL(Url, Offset, Flags | BassFlags.Unicode, null, User);
 
-            if (h != 0)
-                ChannelReferences.Add(h, 0, Procedure);
+            var context = new CallbackContext<DownloadProcedure>(Procedure, User);
+            var h = BASS_MP4_StreamCreateURL(Url, Offset, Flags | BassFlags.Unicode, Bass.DownloadTrampoline, context.Id);
+
+            if (h == 0)
+                context.Release();
+            else ChannelReferences.Add(h, 0, context);
 
             return h;
         }

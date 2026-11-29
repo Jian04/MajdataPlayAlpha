@@ -2,6 +2,7 @@
 using MajdataPlay.Numerics;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Scenes.Game.Notes.Controllers;
+using MajdataPlay.Scenes.Game.Utils;
 using MajdataPlay.Utils;
 using System.Runtime.CompilerServices;
 using Unity.IL2CPP.CompilerServices;
@@ -14,17 +15,24 @@ namespace MajdataPlay.Scenes.Game
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     internal class TapEffectDisplayer : MonoBehaviour
     {
+        /// <summary>
+        /// Gets the world position of the judgment effect.
+        /// </summary>
         public Vector3 Position => effectParent.transform.position;
+        /// <summary>
+        /// Gets the local position or updates its X and Y coordinates and the text layout while preserving sorting depth.
+        /// </summary>
         public Vector3 LocalPosition
         {
             get => effectParent.transform.localPosition;
             set
             {
-                effectParent.transform.localPosition = value;
+                NoteHelper.Sorting.SetLocalPosition(effectParent.transform, value);
                 //perfectDisplayer.transform.localPosition = value;
                 //greatDisplayer.transform.localPosition = value;
                 //goodDisplayer.transform.localPosition = value;
                 var effectPosition = value;
+                effectPosition.z = 0f;
                 var textDistance = 1f * (2 - DistanceRatio);
                 var fastLateDistance = textDistance + 0.66f;
 
@@ -73,6 +81,7 @@ namespace MajdataPlay.Scenes.Game
         {
             Reset();
             var effectPosition = effectParent.transform.localPosition;
+            effectPosition.z = 0f;
             var textDistance = 1f * (2 - DistanceRatio);
             var fastLateDistance = textDistance + 0.66f;
 
@@ -91,7 +100,7 @@ namespace MajdataPlay.Scenes.Game
             JudgeTextDisplayer.LocalPosition = textPosition;
             _fastLateDisplayerA.LocalPosition = fastLatePosition;
             _fastLateDisplayerB.LocalPosition = textPosition;
-            _isEnabled = MajEnv.Settings.Display.OuterJudgeDistance != 0 && DistanceRatio != 0;
+            _isEnabled = MajEnv.UserSettings.Judge.OuterJudgeDistance != 0 && DistanceRatio != 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnLateUpdate()
@@ -201,11 +210,11 @@ namespace MajdataPlay.Scenes.Game
             }
             else if (judgeResult.IsBreak)
             {
-                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.Settings.Display.BreakJudgeType, judgeResult);
+                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.UserSettings.Judge.BreakJudgeType, judgeResult);
             }
             else
             {
-                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.Settings.Display.NoteJudgeType, judgeResult);
+                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.UserSettings.Judge.NoteJudgeType, judgeResult);
             }
             if (!canPlay)
             {
@@ -224,11 +233,11 @@ namespace MajdataPlay.Scenes.Game
             }
             else if (judgeResult.IsBreak)
             {
-                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.Settings.Display.BreakFastLateType, judgeResult);
+                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.UserSettings.Judge.BreakFastLateType, judgeResult);
             }
             else
             {
-                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.Settings.Display.FastLateType, judgeResult);
+                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.UserSettings.Judge.FastLateType, judgeResult);
             }
             if (!canPlay)
             {
@@ -248,21 +257,21 @@ namespace MajdataPlay.Scenes.Game
             }
             if (isBreak)
             {
-                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.Settings.Display.BreakJudgeType, judgeResult);
-                canPlay = canPlay && NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.Settings.Display.BreakFastLateType, judgeResult);
+                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.UserSettings.Judge.BreakJudgeType, judgeResult);
+                canPlay = canPlay && NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.UserSettings.Judge.BreakFastLateType, judgeResult);
             }
             else
             {
-                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.Settings.Display.NoteJudgeType, judgeResult);
-                canPlay = canPlay && NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.Settings.Display.FastLateType, judgeResult);
+                canPlay = NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.UserSettings.Judge.NoteJudgeType, judgeResult);
+                canPlay = canPlay && NoteEffectManager.CheckJudgeDisplaySetting(MajEnv.UserSettings.Judge.FastLateType, judgeResult);
             }
             if (!canPlay)
             {
                 return canPlay;
             }
             var skin = MajInstances.SkinManager.GetJudgeTextSkin();
-            var isCritical = MajEnv.Settings.Display.DisplayCriticalPerfect;
-            var displayBreakScore = MajEnv.Settings.Display.DisplayBreakScore;
+            var isCritical = MajEnv.UserSettings.Judge.DisplayCriticalPerfect;
+            var displayBreakScore = MajEnv.UserSettings.Judge.DisplayBreakScore;
             if (isBreak)
             {
                 if(displayBreakScore)

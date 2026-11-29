@@ -16,6 +16,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
     internal class NotePoolManager : MonoBehaviour
     {
         public ComponentState State { get; private set; } = ComponentState.Idle;
+        internal float VisualOnlyEnd { get; private set; } = float.NegativeInfinity;
 
         NotePool<TapPoolingInfo, TapQueueInfo> tapPool;
         NotePool<HoldPoolingInfo, TapQueueInfo> holdPool;
@@ -35,11 +36,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         GameObject eachLinePrefab;
 
         INoteTimeProvider _noteTimeProvider;
-        RentedList<TapPoolingInfo> _tapInfos = new();
-        RentedList<HoldPoolingInfo> _holdInfos = new();
-        RentedList<TouchPoolingInfo> _touchInfos = new();
-        RentedList<TouchHoldPoolingInfo> _touchHoldInfos = new();
-        RentedList<EachLinePoolingInfo> _eachLineInfos = new();
+        PooledList<TapPoolingInfo> _tapInfos = new();
+        PooledList<HoldPoolingInfo> _holdInfos = new();
+        PooledList<TouchPoolingInfo> _touchInfos = new();
+        PooledList<TouchHoldPoolingInfo> _touchHoldInfos = new();
+        PooledList<EachLinePoolingInfo> _eachLineInfos = new();
         void Awake()
         {
             Majdata<NotePoolManager>.Instance = this;
@@ -47,7 +48,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         public void Init()
         {
             var noteLoader = Majdata<NoteLoader>.Instance!;
-            var debugOptions = MajEnv.Settings.Debug;
+            var debugOptions = MajEnv.SystemSettings.Debug;
             var isHadTap = false;
             var isHadHold = false;
             var isHadTouch = false;
@@ -113,19 +114,29 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         public void AddTap(TapPoolingInfo tapInfo)
         {
             _tapInfos.Add(tapInfo);
+            if (tapInfo.IsFake)
+                IncludeVisualEnd(tapInfo.Timing + NoteDrop.TAP_JUDGE_GOOD_AREA_MSEC / 1000);
         }
         public void AddHold(HoldPoolingInfo holdInfo)
         {
             _holdInfos.Add(holdInfo);
+            if (holdInfo.IsFake)
+                IncludeVisualEnd(holdInfo.Timing + holdInfo.LastFor + NoteDrop.TAP_JUDGE_GOOD_AREA_MSEC / 1000);
         }
         public void AddTouch(TouchPoolingInfo touchInfo)
         {
             _touchInfos.Add(touchInfo);
+            if (touchInfo.IsFake)
+                IncludeVisualEnd(touchInfo.Timing - NoteDrop.TOUCH_DISPLAY_OFFSET_SEC + NoteDrop.TOUCH_JUDGE_GOOD_AREA_MSEC / 1000);
         }
         public void AddTouchHold(TouchHoldPoolingInfo touchHoldInfo)
         {
             _touchHoldInfos.Add(touchHoldInfo);
+            if (touchHoldInfo.IsFake)
+                IncludeVisualEnd(touchHoldInfo.Timing - NoteDrop.TOUCH_HOLD_DISPLAY_OFFSET_SEC + touchHoldInfo.LastFor + NoteDrop.TOUCH_JUDGE_GOOD_AREA_MSEC / 1000);
         }
+        internal void IncludeVisualEnd(float time) => VisualOnlyEnd = Math.Max(VisualOnlyEnd, time);
+
         public void AddEachLine(EachLinePoolingInfo eachLineInfo)
         {
             _eachLineInfos.Add(eachLineInfo);
@@ -170,6 +181,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         }
         internal void Clear()
         {
+            VisualOnlyEnd = float.NegativeInfinity;
             tapPool?.Dispose();
             holdPool?.Dispose();
             touchPool?.Dispose();

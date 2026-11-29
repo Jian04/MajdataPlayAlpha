@@ -24,6 +24,6 @@ stage="$(mktemp -d "${TMPDIR:-/tmp}/majdata-ipa.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/Payload"
 ditto --norsrc --noextattr "$1" "$stage/Payload/MajdataPlayAlpha.app"
-ditto -c -k --norsrc --noextattr --keepParent "$stage/Payload" "$output_dir/MajdataPlayAlpha-alpha.0.6.1-unsigned.ipa"
-echo "未签名 IPA：$output_dir/MajdataPlayAlpha-alpha.0.6.1-unsigned.ipa"
+ditto -c -k --norsrc --noextattr --keepParent "$stage/Payload" "$output_dir/MajdataPlayAlpha-alpha.0.6.2-unsigned.ipa"
+echo "未签名 IPA：$output_dir/MajdataPlayAlpha-alpha.0.6.2-unsigned.ipa"
 echo "用户需要使用自己的 Apple 账号重新签名后安装。"

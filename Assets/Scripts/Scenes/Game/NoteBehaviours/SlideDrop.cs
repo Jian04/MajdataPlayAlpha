@@ -75,11 +75,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             };
             var stars = Stars.Span;
             var starTransforms = StarTransforms.Span;
+            var starRenderers = StarRenderers.Span;
 
             star.SetActive(true);
             stars[0] = star;
             starTransforms[0] = star.transform;
             StarRenderer = star.GetComponent<SpriteRenderer>();
+            starRenderers[0] = StarRenderer;
 
             var slideOK = transform.GetChild(transform.childCount - 1).gameObject; //slideok is the last one
             slideOK.SetActive(true);
@@ -101,7 +103,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             SetSlideBarAlpha(0f);
             SlideLength = SlideBars.Count + 1;
 
-            starTransforms[0].position = StarPositions[0];
+            NoteHelper.Sorting.SetPosition(starTransforms[0], StarPositions[0]);
             starTransforms[0].transform.localScale = new Vector3(0f, 0f, 1f);
         }
         /// <summary>
@@ -138,13 +140,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             // 在8.0速时应当提前300ms显示Slide
             FadeInTiming = Math.Abs(Speed) <= .0001f ? 0 : -3.926913f / Math.Abs(Speed);
             var fadeInOffset = 0f;
-            if (Settings.Debug.OffsetUnit == OffsetUnitOption.Second)
+            if (UserSettings.Judge.OffsetUnit == OffsetUnitOption.Second)
             {
-                fadeInOffset = Settings.Game.SlideFadeInOffset;
+                fadeInOffset = UserSettings.Game.SlideFadeInOffset;
             }
             else
             {
-                fadeInOffset = Settings.Game.SlideFadeInOffset * MajEnv.FRAME_LENGTH_SEC;
+                fadeInOffset = UserSettings.Game.SlideFadeInOffset * MajEnv.FRAME_LENGTH_SEC;
             }
             FadeInTiming += fadeInOffset;
             FadeInTiming += Timing;
@@ -161,7 +163,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             //fadeInAnimator.speed = 0.2f / interval;
             //fadeInAnimator.SetTrigger("slide");
             var starTransforms = StarTransforms.Span;
-            starTransforms[0].position = StarPositions[0];
+            NoteHelper.Sorting.SetPosition(starTransforms[0], StarPositions[0]);
             starTransforms[0].transform.localScale = new Vector3(0f, 0f, 1f);
             JudgeQueues[0] = Table.JudgeQueue;
             JudgeQueueLength = Table.JudgeQueue.Length;
@@ -283,7 +285,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             for (var i = 0; i < SlideBars.Count; i++)
             {
                 var bar = SlideBars[i];
-                StarPositions.Add(bar.transform.position);
+                var position = bar.transform.position;
+                position.z = 0f;
+                StarPositions.Add(position);
 
                 StarRotations.Add(Quaternion.Euler(SlideBars[i].transform.rotation.normalized.eulerAngles + new Vector3(0f, 0f, 18f)));
                 if (i == SlideBars.Count - 1)
@@ -331,9 +335,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
         }
 
-        protected override void OnDestroy()
+        void OnDestroy()
         {
-            base.OnDestroy();
             Table?.Dispose();
             StarPositions.Dispose();
             StarRotations.Dispose();

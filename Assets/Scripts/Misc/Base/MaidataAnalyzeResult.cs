@@ -9,10 +9,9 @@ namespace MajdataPlay
 {
     internal readonly struct MaidataAnalyzeResult
     {
-        public float PeakDensity { get; init; }
-        public float Esti { get; init; }
         public TimeSpan Length { get; init; }
         public float MaxBPM { get; init; }
         public float MinBPM { get; init; }
+        public Texture? LineGraph { get; init; }
     }
 }

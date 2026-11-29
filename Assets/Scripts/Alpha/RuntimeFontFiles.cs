@@ -10,7 +10,7 @@ public static class RuntimeFontFiles
     private static readonly Dictionary<string, (long Stamp, TMP_FontAsset Font)> fonts = new(StringComparer.OrdinalIgnoreCase);
     public static string DirectoryPath =>
 #if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
-        Path.Combine(MajdataPlay.MajEnv.RootPath, "Fonts");
+        Path.Combine(MajdataPlay.MajEnv.RootDirectory.Location, "Fonts");
 #else
         FontFiles.DirectoryForApplication(Path.GetDirectoryName(UnityEngine.Application.dataPath));
 #endif

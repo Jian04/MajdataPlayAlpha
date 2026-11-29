@@ -54,6 +54,12 @@ with the following platforms:
 
 ** NOTE: This library no longer support iOS prior to version 8, where it was necessary for the native Bass libraries to be statically linked. iOS 8 and later support dynamic linking, so you no longer need a dedicated version of our library to support iOS.
 
+### Callbacks on AOT runtimes (Unity IL2CPP, Xamarin.iOS)
+AOT runtimes only pass a delegate to native code when it points to a static method marked with a `MonoPInvokeCallback` attribute.
+The wrappers that hold a reference to your callback (`Bass.CreateStream`, `Bass.ChannelSetDSP`, `Bass.ChannelSetSync`, `Bass.RecordStart`, `BassMix.ChannelSetSync` and the add-on stream functions) give BASS static trampolines instead,
+so your callbacks can be any delegates, including lambdas, on every runtime.
+The functions that hand your delegate to BASS directly (`FileProcedurePointers`, the BASS_FX BPM callbacks, `BassAsio.ChannelEnable`, `BassAsio.SetNotify`, `BassWasapi.Init` and `BassWasapi.SetNotify`) still need a static, marked method on those runtimes, kept alive while BASS can call it.
+
 # AddOns
 AddOns add more functionality to BASS.
 

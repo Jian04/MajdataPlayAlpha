@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 
 // Mask composition and ActiveBlock color arithmetic adapted from
@@ -17,11 +17,55 @@ internal sealed class AlphaNoiseRenderer : IDisposable
     private RenderTexture compose, ping, pong;
     private int width, height;
     private static readonly float[] GlowWeights = MakeGlowWeights();
+    readonly Vector4[] touchPoints = new Vector4[33];
+    readonly float[] touchFrom = new float[33], touchChanged = new float[33], touchScale = new float[33];
+    internal Vector4[] TouchPoints => touchPoints;
+    ulong previousTouches;
+    float lastTouchTime = float.NegativeInfinity;
+
+    void PrepareTouches(AlphaNoiseController value, Camera camera)
+    {
+        var touches = MajdataPlay.Alpha.AlphaNoiseInputGate.TouchingMask;
+        var time = (float)value.Time;
+        int count = 0;
+        for (int i = 0; i < 33; i++)
+        {
+            bool held = (touches & (1UL << i)) != 0;
+            if (held != ((previousTouches & (1UL << i)) != 0))
+            {
+                touchFrom[i] = held ? 0 : touchScale[i]; touchChanged[i] = time;
+            }
+            touchScale[i] = Mathf.Lerp(touchFrom[i], held ? 1 : 0, Mathf.Clamp01((time-touchChanged[i])/.1f));
+            if (touchScale[i] <= 0 || count == 10) continue;
+            var center = MajdataPlay.Scenes.Game.Utils.NoteHelper.GetTouchAreaPosition((MajdataPlay.IO.SensorArea)i);
+            var uv = camera.WorldToViewportPoint(value.FieldMatrix.MultiplyPoint3x4(center));
+            float spacing = float.MaxValue;
+            foreach (var neighbor in MajdataPlay.Scenes.Game.NoteLoader.GetTouchNeighbors((MajdataPlay.IO.SensorArea)i))
+                spacing = Mathf.Min(spacing,Vector3.Distance(center,MajdataPlay.Scenes.Game.Utils.NoteHelper.GetTouchAreaPosition(neighbor)));
+            // The highlight diameter follows the nearest sensor spacing.
+            var edge = camera.WorldToViewportPoint(value.FieldMatrix.MultiplyPoint3x4(center+Vector3.up*spacing));
+            var delta = edge-uv;
+            delta.x *= camera.aspect;
+            touchPoints[count++] = new Vector4(uv.x,uv.y,touchScale[i],new Vector2(delta.x,delta.y).magnitude);
+        }
+        previousTouches = touches;
+        lastTouchTime = time;
+        material.SetInt("_NoiseTouchCount", count);
+        material.SetVectorArray("_NoiseTouches",touchPoints);
+
+    }
     internal Material Prepare(AlphaNoiseController value,Camera camera,int outputWidth,int outputHeight)
     {
+        if (value != owner || value != null && value.Time < lastTouchTime)
+        {
+            Array.Clear(touchFrom, 0, touchFrom.Length);
+            Array.Clear(touchScale, 0, touchScale.Length);
+            previousTouches = 0;
+        }
         owner=value;
         if(owner==null || !owner.HasActive) return null;
         Ensure(outputWidth,outputHeight);
+        PrepareTouches(owner,camera);
         owner.FillActiveMask(camera,owner.FieldMatrix,width,height,maskBytes,stylePixels);
         // Extend the nearest region's styling into the glow band. Padding does
         // not change the shape mask, input blocking, or adjacent union seams.
@@ -55,6 +99,8 @@ internal sealed class AlphaNoiseRenderer : IDisposable
             var noise=Resources.Load<Texture2D>("NoiseZone/BlockNoise1");
             var spark=Resources.Load<Texture2D>("NoiseZone/PointNoise");
             material.SetTexture("_DisplaceTex",noise); material.SetTexture("_SparkTex",spark);
+            material.SetTexture("_TouchHover",Resources.Load<Texture2D>("NoiseZone/TouchHover"));
+            material.SetTexture("_TouchNoise",Resources.Load<Texture2D>("NoiseZone/FD_Noise_00000"));
         }
         int bw=Math.Max(1,outputWidth/8), bh=Math.Max(1,outputHeight/8);
         if(bw==width && bh==height && sourceMask!=null) return;

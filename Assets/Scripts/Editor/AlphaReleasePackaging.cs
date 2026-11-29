@@ -17,6 +17,13 @@ namespace MajdataPlay.Editor
                 report.summary.result == BuildResult.Failed) return;
             Prepare(Path.GetDirectoryName(Path.GetFullPath(report.summary.outputPath)));
         }
+
+        internal static bool OmitsStreamingAsset(string path) =>
+            path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("MaiCharts/Original/", StringComparison.OrdinalIgnoreCase) ||
+            (path.StartsWith("Skins/", StringComparison.OrdinalIgnoreCase) &&
+             path.EndsWith("/SOURCE.json", StringComparison.OrdinalIgnoreCase));
+
         internal static void Prepare(string releaseRoot)
         {
             releaseRoot = Path.GetFullPath(releaseRoot);

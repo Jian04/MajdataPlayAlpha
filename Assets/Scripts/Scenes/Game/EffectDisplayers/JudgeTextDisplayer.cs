@@ -3,6 +3,7 @@ using MajdataPlay.Extensions;
 using MajdataPlay.Numerics;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Scenes.Game.Notes.Skins;
+using MajdataPlay.Scenes.Game.Utils;
 using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -15,15 +16,21 @@ namespace MajdataPlay.Scenes.Game
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     internal sealed class JudgeTextDisplayer: MajComponent
     {
+        /// <summary>
+        /// Gets the world position or updates its X and Y coordinates while preserving sorting depth.
+        /// </summary>
         public Vector3 Position
         {
             get => Transform.position;
-            set => Transform.position = value;
+            set => NoteHelper.Sorting.SetPosition(Transform, value);
         }
+        /// <summary>
+        /// Gets the local position or updates its X and Y coordinates while preserving sorting depth.
+        /// </summary>
         public Vector3 LocalPosition
         {
             get => Transform.localPosition;
-            set => Transform.localPosition = value;
+            set => NoteHelper.Sorting.SetLocalPosition(Transform, value);
         }
 
         Animator _animator;
@@ -52,8 +59,8 @@ namespace MajdataPlay.Scenes.Game
             base.Awake();
             _animator = GetComponent<Animator>();
             _skin = MajInstances.SkinManager.GetJudgeTextSkin();
-            _displayBreakScore = MajEnv.Settings.Display.DisplayBreakScore;
-            _displayCriticalPerfect = MajEnv.Settings.Display.DisplayCriticalPerfect;
+            _displayBreakScore = MajEnv.UserSettings.Judge.DisplayBreakScore;
+            _displayCriticalPerfect = MajEnv.UserSettings.Judge.DisplayCriticalPerfect;
             _animator.enabled = false;
             Sprite breakSprite;
 
@@ -89,9 +96,6 @@ namespace MajdataPlay.Scenes.Game
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnLateUpdate()
         {
-            var opacity = MajdataPlay.Alpha.AlphaDisplayController.JudgeTextOpacity;
-            MajdataPlay.Alpha.AlphaNoteMaterial.Apply(textRenderer, ref _alphaTextProperties, null, opacity, 1, 1);
-            MajdataPlay.Alpha.AlphaNoteMaterial.Apply(breakRenderer, ref _alphaBreakProperties, null, opacity, 1, 1);
             if (!Active || _animRemainingTime < 0)
             {
                 return;
@@ -103,6 +107,9 @@ namespace MajdataPlay.Scenes.Game
             }
             var deltaTime = MajTimeline.DeltaTime;
             _animator.Update(deltaTime);
+            var opacity = MajdataPlay.Alpha.AlphaDisplayController.JudgeTextOpacity;
+            MajdataPlay.Alpha.AlphaNoteMaterial.Apply(textRenderer, ref _alphaTextProperties, null, opacity);
+            MajdataPlay.Alpha.AlphaNoteMaterial.Apply(breakRenderer, ref _alphaBreakProperties, null, opacity);
             _animRemainingTime -= deltaTime;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

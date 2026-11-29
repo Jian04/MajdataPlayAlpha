@@ -1,4 +1,4 @@
-﻿using MajdataPlay.Settings;
+using MajdataPlay.Settings;
 using MajdataPlay.IO;
 using MajdataPlay.Utils;
 using System;
@@ -161,7 +161,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected NoteManager NoteManager;
         protected NoteEffectManager EffectManager;
         protected NoteAudioManager AudioEffMana;
-        protected GameSetting Settings;
+        protected UserSetting UserSettings;
         protected Random Randomizer;
 
         protected bool USERSETTING_SLIDE_SKIPPING = false;
@@ -184,21 +184,18 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected const float TAP_JUDGE_SEG_1ST_GREAT_MSEC = 4 * FRAME_LENGTH_MSEC;
         protected const float TAP_JUDGE_SEG_2ND_GREAT_MSEC = 5 * FRAME_LENGTH_MSEC;
         protected const float TAP_JUDGE_SEG_3RD_GREAT_MSEC = 6 * FRAME_LENGTH_MSEC;
-        protected const float TAP_JUDGE_GOOD_AREA_MSEC = 9 * FRAME_LENGTH_MSEC;
+        internal const float TAP_JUDGE_GOOD_AREA_MSEC = 9 * FRAME_LENGTH_MSEC;
 
-        protected const float HOLD_CLASSIC_END_JUDGE_PERFECT_FAST_AREA_MSEC = 9 * FRAME_LENGTH_MSEC;
-        protected const float HOLD_CLASSIC_END_JUDGE_PERFECT_LATE_AREA_MSEC = 12 * FRAME_LENGTH_MSEC;
-        
         protected const float TOUCH_JUDGE_SEG_1ST_PERFECT_MSEC = 9 * FRAME_LENGTH_MSEC;
         protected const float TOUCH_JUDGE_SEG_2ND_PERFECT_MSEC = 10.5f * FRAME_LENGTH_MSEC;
         protected const float TOUCH_JUDGE_SEG_3RD_PERFECT_MSEC = 12 * FRAME_LENGTH_MSEC;
         protected const float TOUCH_JUDGE_SEG_1ST_GREAT_MSEC = 13 * FRAME_LENGTH_MSEC;
         protected const float TOUCH_JUDGE_SEG_2ND_GREAT_MSEC = 14 * FRAME_LENGTH_MSEC;
         protected const float TOUCH_JUDGE_SEG_3RD_GREAT_MSEC = 15 * FRAME_LENGTH_MSEC;
-        protected const float TOUCH_JUDGE_GOOD_AREA_MSEC = 18 * FRAME_LENGTH_MSEC;
+        internal const float TOUCH_JUDGE_GOOD_AREA_MSEC = 18 * FRAME_LENGTH_MSEC;
 
-        protected const float TOUCH_DISPLAY_OFFSET_SEC = 0 * FRAME_LENGTH_SEC;
-        protected const float TOUCH_HOLD_DISPLAY_OFFSET_SEC = 0 * FRAME_LENGTH_SEC;
+        internal const float TOUCH_DISPLAY_OFFSET_SEC = 0 * FRAME_LENGTH_SEC;
+        internal const float TOUCH_HOLD_DISPLAY_OFFSET_SEC = 0 * FRAME_LENGTH_SEC;
 
         protected const float HOLD_HEAD_IGNORE_LENGTH_SEC = 6 * FRAME_LENGTH_SEC;
         protected const float HOLD_TAIL_IGNORE_LENGTH_SEC = 12 * FRAME_LENGTH_SEC;
@@ -206,28 +203,31 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected const float TOUCH_HOLD_TAIL_IGNORE_LENGTH_SEC = 12 * FRAME_LENGTH_SEC;
         protected const float DELUXE_HOLD_RELEASE_IGNORE_TIME_SEC = 2 * FRAME_LENGTH_SEC;
         protected const float CLASSIC_HOLD_ALLOW_OVER_LENGTH_SEC = 20 * FRAME_LENGTH_SEC;
+
+        protected const float TouchFanStartDistance = 0.30f;
+        protected const float TouchFadeInRatio = TouchFanStartDistance / 0.4f;
         protected override void Awake()
         {
             base.Awake();
 
             var gameInfo = Majdata<GameInfo>.Instance;
-            Settings = MajEnv.Settings;
+            UserSettings = MajEnv.UserSettings;
             Randomizer = new();
             ObjectCounter = Majdata<ObjectCounter>.Instance!;
             NoteManager = Majdata<NoteManager>.Instance!;
             EffectManager = Majdata<NoteEffectManager>.Instance!;
             AudioEffMana = Majdata<NoteAudioManager>.Instance!;
 
-            USERSETTING_SLIDE_SKIPPING = gameInfo?.ChartSettings.SlideSkipping ?? Settings.Game.SlideSkipping;
-            USERSETTING_JUDGE_OFFSET_SEC = ((MajEnv.Settings?.Judge.JudgeOffset ?? 0) + (MajEnv.Settings?.Debug.DisplayOffset ?? 0)) * ((MajEnv.Settings?.Debug.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
-            USERSETTING_TOUCHPANEL_OFFSET_SEC = (MajEnv.Settings?.Judge.TouchPanelOffset ?? 0) * ((MajEnv.Settings?.Debug.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
-            USERSETTING_TAP_SCALE = MajEnv.Settings?.Display.TapScale ?? 1;
-            USERSETTING_HOLD_SCALE = MajEnv.Settings?.Display.HoldScale ?? 1;
-            USERSETTING_TOUCH_SCALE = MajEnv.Settings?.Display.TouchScale ?? 1;
-            USERSETTING_SLIDE_SCALE = MajEnv.Settings?.Display.SlideScale ?? 1;
-            USERSETTING_DISPLAY_HOLD_HEAD_JUDGE_RESULT = MajEnv.Settings?.Display.DisplayHoldHeadJudgeResult ?? false;
-            USERSETTING_SLIDE_JUDGE_MODE = MajEnv.Settings?.Judge.Mode ?? JudgeModeOption.Modern;
-            USERSETTING_DJAUTO_POLICY = MajEnv.Settings?.Debug.DJAutoPolicy ?? DJAutoPolicyOption.Strict;
+            USERSETTING_SLIDE_SKIPPING = gameInfo?.ChartSettings.SlideSkipping ?? UserSettings.Game.SlideSkipping;
+            USERSETTING_JUDGE_OFFSET_SEC = ((MajEnv.UserSettings?.Judge.JudgeOffset ?? 0) + (MajEnv.SystemSettings?.Debug.DisplayOffset ?? 0)) * ((MajEnv.UserSettings?.Judge.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
+            USERSETTING_TOUCHPANEL_OFFSET_SEC = (MajEnv.UserSettings?.Judge.TouchPanelOffset ?? 0) * ((MajEnv.UserSettings?.Judge.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
+            USERSETTING_TAP_SCALE = MajEnv.UserSettings?.Display.TapScale ?? 1;
+            USERSETTING_HOLD_SCALE = MajEnv.UserSettings?.Display.HoldScale ?? 1;
+            USERSETTING_TOUCH_SCALE = MajEnv.UserSettings?.Display.TouchScale ?? 1;
+            USERSETTING_SLIDE_SCALE = MajEnv.UserSettings?.Display.SlideScale ?? 1;
+            USERSETTING_DISPLAY_HOLD_HEAD_JUDGE_RESULT = MajEnv.UserSettings?.Judge.DisplayHoldHeadJudgeResult ?? false;
+            USERSETTING_SLIDE_JUDGE_MODE = MajEnv.UserSettings?.Judge.Mode ?? JudgeModeOption.Modern;
+            USERSETTING_DJAUTO_POLICY = MajEnv.SystemSettings?.Common.DJAutoPolicy ?? DJAutoPolicyOption.Strict;
 
             _noteController = Majdata<INoteController>.Instance!;
             ModInfo = _noteController.ModInfo;
@@ -318,14 +318,14 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected float GetAlphaVisualTime(float target) =>
             NoteTimeline.VisualTime(ThisFrameSec, target, AlphaNoteType, AlphaStateEach, IsBreak, IsMine, Timing);
         protected bool HasAlphaSV =>
-            (NoteTimeline.HasSVFor(AlphaNoteType, AlphaStateEach, IsBreak, IsMine) || NoteTimeline.HasMotion(AlphaNoteType, Timing, AlphaStateEach, IsBreak, IsMine));
+            NoteTimeline.HasEffects && (NoteTimeline.HasSVFor(AlphaNoteType, AlphaStateEach, IsBreak, IsMine) || NoteTimeline.HasMotion(AlphaNoteType, Timing, AlphaStateEach, IsBreak, IsMine));
         protected float AlphaSpawnRadius => NoteTimeline.AnimatedRadius(true, Timing, ThisFrameSec, AlphaNoteType, AlphaStateEach, IsBreak, IsMine);
         protected float AlphaDestroyRadius => NoteTimeline.AnimatedRadius(false, Timing, ThisFrameSec, AlphaNoteType, AlphaStateEach, IsBreak, IsMine);
         protected float AlphaBounceDuration => NoteTimeline.BounceDuration(AlphaNoteType, Timing, AlphaStateEach, IsBreak, IsMine);
-        protected bool HasAlphaRingRendering => HasAlphaSV || AlphaBounceDuration > 0 ||
+        protected bool HasAlphaRingRendering => NoteTimeline.HasEffects && (HasAlphaSV || AlphaBounceDuration > 0 ||
             NoteTimeline.HasHSFor(AlphaNoteType, Timing, AlphaStateEach, IsBreak, IsMine) ||
             NoteTimeline.SpawnMode(AlphaNoteType, Timing, AlphaStateEach, IsBreak, IsMine) == MajdataCore.SpawnVisualMode.Once ||
-            NoteTimeline.HasRingEffects(AlphaNoteType, Timing, AlphaStateEach, IsBreak, IsMine);
+            NoteTimeline.HasRingEffects(AlphaNoteType, Timing, AlphaStateEach, IsBreak, IsMine));
         MajdataCore.SpawnCrossingMemo _alphaHeadSpawnMemo, _alphaTailSpawnMemo;
         MajdataPlay.Alpha.AlphaVisualTimeline? _alphaBounceTimeline;
         float _alphaBounceTiming = float.NaN, _alphaBounceSpeed;
@@ -398,22 +398,45 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         MaterialPropertyBlock _alphaProperties;
         bool _alphaWasModified;
         readonly System.Collections.Generic.Dictionary<Transform, Vector3> _alphaUnscaledTransforms = new();
-        readonly System.Collections.Generic.Dictionary<Transform, Quaternion> _alphaUnrotatedTransforms = new();
+        readonly System.Collections.Generic.Dictionary<Transform, (Quaternion Rotation, Vector3? Position)> _alphaUnrotatedTransforms = new();
+        protected virtual float AlphaAngleHeadOffset => 0f;
         protected virtual Transform? UnscaledAlphaPoint => null;
+        protected virtual bool IsMineDetail(SpriteRenderer renderer) => false;
+
+        internal void ApplyTouchBorder(SpriteRenderer renderer, ref MaterialPropertyBlock properties)
+        {
+            var timeline = NoteTimeline;
+            var type = AlphaNoteType;
+            var color = timeline.Color(type, Timing, ThisFrameSec, AlphaStateEach, IsBreak, IsMine, out var tint);
+            var alpha = timeline.Alpha(type, Timing, ThisFrameSec, AlphaStateEach, IsBreak, IsMine);
+            MajdataPlay.Alpha.AlphaNoteMaterial.Apply(renderer, ref properties, color, alpha,
+                mine: IsMine, tintStrength: tint, mineGuide: IsMine);
+        }
         internal void RestoreAlphaVisualScales()
         {
             foreach (var entry in _alphaUnscaledTransforms)
                 if (entry.Key) entry.Key.localScale = entry.Value;
             _alphaUnscaledTransforms.Clear();
             foreach (var entry in _alphaUnrotatedTransforms)
-                if (entry.Key) entry.Key.localRotation = entry.Value;
+                if (entry.Key)
+                {
+                    entry.Key.localRotation = entry.Value.Rotation;
+                    if (entry.Value.Position is { } position) entry.Key.localPosition = position;
+                }
             _alphaUnrotatedTransforms.Clear();
         }
         void ApplyAlphaAngle(Transform target, float degrees)
         {
             if (degrees == 0) return;
-            _alphaUnrotatedTransforms[target] = target.localRotation;
-            target.localRotation *= Quaternion.Euler(0, 0, degrees);
+            var rotation = target.localRotation;
+            var headOffset = target == Transform ? AlphaAngleHeadOffset : 0f;
+            _alphaUnrotatedTransforms[target] = (rotation, headOffset == 0 ? null : target.localPosition);
+            target.localRotation = rotation * Quaternion.Euler(0, 0, degrees);
+            if (headOffset != 0)
+            {
+                var head = Vector3.up * (headOffset * target.localScale.y);
+                target.localPosition += rotation * head - target.localRotation * head;
+            }
         }
         void ApplyAlphaScale(Transform target, float x, float y)
         {
@@ -431,8 +454,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 ApplyInheritedImages();
             }
             var timeline = NoteTimeline;
-            if (!timeline.HasSkinEffects && !_alphaWasModified) return;
-            _alphaWasModified = timeline.HasSkinEffects;
+            if (!timeline.HasSkinEffects && !_alphaWasModified && !IsMine) return;
+            _alphaWasModified = timeline.HasSkinEffects || IsMine;
             if (_alphaRenderers == null)
                 _alphaRenderers = new System.Collections.Generic.List<(SpriteRenderer, string)>(GetAlphaRenderers()).ToArray();
             if (this is not SlideBase)
@@ -447,7 +470,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             string sampledType = null;
             uint? color = null;
-            float alpha = 1, angle = 0;
+            float alpha = 1, angle = 0, tintStrength = 1;
             (float X, float Y) arrowSize = (1, 1);
             foreach (var entry in _alphaRenderers)
             {
@@ -457,8 +480,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 if (type != sampledType)
                 {
                     sampledType = type;
-                    color = timeline.Color(type, Timing, ThisFrameSec, AlphaStateEach, IsBreak, IsMine);
-                    alpha = timeline.Alpha(type, Timing, ThisFrameSec, AlphaStateEach, IsBreak, IsMine);
+                    color = timeline.Color(type == "tapline" ? AlphaNoteType : type, Timing, ThisFrameSec, AlphaStateEach, IsBreak, IsMine, out tintStrength);
+                    alpha = timeline.Alpha(type, Timing, ThisFrameSec, AlphaStateEach, IsBreak, IsMine, AlphaNoteType);
                     if (this is SlideBase)
                     {
                         arrowSize = timeline.Size(type, Timing, ThisFrameSec, AlphaStateEach, IsBreak, IsMine);
@@ -472,7 +495,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     ApplyAlphaScale(renderer.transform, arrowSize.X, arrowSize.Y);
                     ApplyAlphaAngle(renderer.transform, angle);
                 }
-                MajdataPlay.Alpha.AlphaNoteMaterial.Apply(renderer, ref _alphaProperties, color, alpha, mine: IsMine);
+                MajdataPlay.Alpha.AlphaNoteMaterial.Apply(renderer, ref _alphaProperties, color, alpha, mine: IsMine,
+                    tintStrength: tintStrength, mineGuide: IsMine && (type == "tapline" || IsMineDetail(renderer)));
             }
         }
         void ApplyInheritedImages()
@@ -493,12 +517,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 if (this is TapDrop || this is HoldDrop) break;
                 if ((this is TouchDrop || this is TouchHoldDrop) && targets.Count == 4) break;
             }
+            var referenceWidth = this is TapDrop tap
+                ? MajdataPlay.Alpha.NoteSkinLibrary.ViewHeadWidth(AlphaNoteType, tap.IsDouble && !tap.IsMine)
+                : 0f;
             foreach (var renderer in targets)
             {
-                var width = this is TapDrop tap
-                    ? tap.IsStar && !tap.IsDouble ? MajdataPlay.Alpha.NoteSkinLibrary.ViewStarWidth : MajdataPlay.Alpha.NoteSkinLibrary.ViewTapWidth
-                    : 0f;
-                var skin = MajdataPlay.Alpha.NoteSkinLibrary.TryCreateSprite(path, renderer.sprite, out var reason, width);
+                var skin = MajdataPlay.Alpha.NoteSkinLibrary.TryCreateSprite(path, renderer.sprite, out var reason, referenceWidth);
                 if (skin)
                 {
                     renderer.sprite = skin;

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using ManagedBass.Interop;
 
 namespace ManagedBass
 {
@@ -52,6 +53,25 @@ namespace ManagedBass
         static extern int BASS_RecordStart(int freq, int chans, BassFlags flags, RecordProcedure proc, IntPtr User);
 
         /// <summary>
+        /// Keeps the static recording trampoline alive while BASS can call it.
+        /// </summary>
+        static readonly RecordProcedure RecordTrampoline = OnRecord;
+
+        /// <summary>
+        /// Routes a recording callback to the procedure registered by <see cref="RecordStart(int, int, BassFlags, RecordProcedure, IntPtr)" />.
+        /// </summary>
+        /// <param name="Handle">The recording handle.</param>
+        /// <param name="Buffer">The recorded sample data.</param>
+        /// <param name="Length">The number of bytes in <paramref name="Buffer"/>.</param>
+        /// <param name="User">The <see cref="CallbackContext.Id"/> of the recording's context.</param>
+        /// <returns>Whether to continue recording; <see langword="false"/> when the context has been released.</returns>
+        [MonoPInvokeCallback(typeof(RecordProcedure))]
+        static bool OnRecord(int Handle, IntPtr Buffer, int Length, IntPtr User)
+        {
+            return CallbackContext<RecordProcedure>.TryGet(User, out var context) && context.Procedure(Handle, Buffer, Length, context.User);
+        }
+
+        /// <summary>
         /// Starts recording.
         /// </summary>
         /// <param name="Frequency">The sample rate to record at.</param>
@@ -79,6 +99,7 @@ namespace ManagedBass
         /// <para>
         /// Unlike Bass.Net, a reference to <paramref name="Procedure"/> doesn't need to be held by you manually.
         /// ManagedBass automatically holds a reference and frees it when the Channel is freed.
+        /// BASS calls it through a static trampoline, so it can be any delegate, also on AOT runtimes such as IL2CPP.
         /// </para>
         /// </remarks>
         /// <exception cref="Errors.Init"><see cref="RecordInit" /> has not been successfully called.</exception>
@@ -99,10 +120,15 @@ namespace ManagedBass
         /// <exception cref="Errors.Unknown">Some other mystery problem!</exception>
         public static int RecordStart(int Frequency, int Channels, BassFlags Flags, RecordProcedure Procedure, IntPtr User = default(IntPtr))
         {
-            var h = BASS_RecordStart(Frequency, Channels, Flags, Procedure, User);
+            if (Procedure == null)
+                return BASS_RecordStart(Frequency, Channels, Flags, null, User);
 
-            if (h != 0)
-                ChannelReferences.Add(h, 0, Procedure);
+            var context = new CallbackContext<RecordProcedure>(Procedure, User);
+            var h = BASS_RecordStart(Frequency, Channels, Flags, RecordTrampoline, context.Id);
+
+            if (h == 0)
+                context.Release();
+            else ChannelReferences.Add(h, 0, context);
 
             return h;
         }

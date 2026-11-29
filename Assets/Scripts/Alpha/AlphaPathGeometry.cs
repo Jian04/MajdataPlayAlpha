@@ -4,6 +4,11 @@ readonly List<Vector3> path=new(); readonly AlphaRouteSource slideRouteSource=ne
 public static List<Vector3> Build(SlidePathData expression) {
 var builder=new AlphaPathGeometry();
 foreach(var segment in expression.segments) {
+if(segment.shape=="SC") {
+var route=new List<Vector3>();
+if(!AlphaSlideCodePathGeometry.TryBuild(segment.slideCode,route)) throw new FormatException("Invalid SlideCode geometry");
+builder.path.AddRange(route); continue;
+}
 var a=ResolvePosition(segment.start,segment.startPosition,segment.startIsDZone);
 var b=ResolvePosition(segment.end,segment.endPosition,segment.endIsDZone);
 if(segment.shape=="V") {var m=ResolvePosition(segment.middle,segment.middlePosition,segment.middleIsDZone); builder.AppendSegment(a.Area,a.Position,a.IsDZone,m.Area,m.Position,m.IsDZone,"-"); builder.AppendSegment(m.Area,m.Position,m.IsDZone,b.Area,b.Position,b.IsDZone,"-");}

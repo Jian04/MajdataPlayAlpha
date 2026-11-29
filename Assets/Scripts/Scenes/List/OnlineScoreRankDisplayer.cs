@@ -2,7 +2,9 @@
 using MajdataPlay.Diagnostics;
 using MajdataPlay.i18n;
 using MajdataPlay.Net;
+using MajdataPlay.Net.Models;
 using MajdataPlay.Scenes.Game;
+using MajdataPlay.Threading;
 using MajdataPlay.Utils;
 using System;
 using System.Collections.Generic;
@@ -134,7 +136,9 @@ namespace MajdataPlay.Scenes.List
                     _loadTimer = 0f;
                     return;
                 }
-                _onlineScoreFetchTask = Online.GetChartScoreInfoAsync(_currentSongDetail, _cancellationToken).AsTask();
+                _onlineScoreFetchTask = Online.MaiChart.GetScoreInfoAsync(_currentSongDetail, _cancellationToken)
+                                              .AsTask()
+                                              .Register($"[{nameof(OnlineScoreRankDisplayer)}]Fetch online ranking");
                 ListManager.AllBackgroundTasks.Add(_onlineScoreFetchTask);
                 return;
             }
@@ -205,7 +209,7 @@ namespace MajdataPlay.Scenes.List
                     }
                     var displayer = _rankerDisplayers[rankerIndex];
                     displayer.Object.SetActive(true);
-                    displayer.UsernameDisplayer.text = playerInfo.Username;
+                    displayer.UsernameDisplayer.text = playerInfo.DisplayName;
                     displayer.RankDisplayer.color = _rankerRankColors[rankerIndex];
                     var combostate = CombostateToStr(scoreInfo.ComboState);
                     displayer.AccurateDisplayer.text = $"{combostate}<pos=30%>{(int)scoreInfo.Acc}.<size=70%>{(int)((scoreInfo.Acc - MathF.Truncate(scoreInfo.Acc)) * 10000):D4}%";

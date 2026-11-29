@@ -1,11 +1,11 @@
 ﻿using System; using System.Linq; using System.Globalization; using MajdataCore;
 namespace MajdataPlay.Alpha {
-internal sealed class SubtitleChange { public double time; public string text=""; public float duration=-1,x,y,size,transition; public string font="",style="Fade",color="FFFFFF"; public int index; public uint RGB=0xFFFFFF; }
+internal sealed class SubtitleChange { public double time; public string text=""; public float duration=-1,x,y,size,transition; public string font="",style="Fade",color="FFFFFF",origin="TopLeft"; public int index; public uint RGB=0xFFFFFF; }
 internal sealed class AlphaDisplayEvent {
 public string Name; public string Path; public double Time; public float Value,Duration; public bool ResetToDefault; public uint? RGBA; public SubtitleChange Subtitle;
 public AlphaDisplayEvent Transform(double scale,double offset) {
 var result=(AlphaDisplayEvent)MemberwiseClone();result.Time=Time*scale+offset; result.Duration=Duration*(float)scale;
-if(Subtitle!=null)result.Subtitle=new SubtitleChange {time=result.Time,text=Subtitle.text,duration=Subtitle.duration<0?-1:Subtitle.duration*(float)scale,x=Subtitle.x,y=Subtitle.y,size=Subtitle.size,font=Subtitle.font,index=Subtitle.index,style=Subtitle.style,color=Subtitle.color,RGB=Subtitle.RGB,transition=Subtitle.transition*(float)scale};return result; }
+if(Subtitle!=null)result.Subtitle=new SubtitleChange {time=result.Time,text=Subtitle.text,duration=Subtitle.duration<0?-1:Subtitle.duration*(float)scale,x=Subtitle.x,y=Subtitle.y,size=Subtitle.size,font=Subtitle.font,index=Subtitle.index,style=Subtitle.style,color=Subtitle.color,RGB=Subtitle.RGB,origin=Subtitle.origin,transition=Subtitle.transition*(float)scale};return result; }
 }
 internal static class AlphaDisplayParser {
 internal static bool Supports(string name)=>name is "TEXT" or "AUDIO" or "PVOVERLAY" or "SHOWCOMBOINFO" or "SHOWJUDGEINFO" or "SHOWJUDGETEXT" or "COMBODISPLAY" or "INNERBRIGHTNESS" or "JLINE" or "JUDGELINE" or "JUDGELINEEXPAND";
@@ -42,7 +42,7 @@ var direction=values.Count>offset+1?values[offset+1].ToUpperInvariant():"1";
 return new AlphaDisplayEvent{Name=name,Time=time,Duration=duration,Value=direction is "1" or "CW" ? -22.5f : 22.5f}; }
 if(name=="JUDGELINE") {
 var raw=values[0].ToUpperInvariant();
-if(raw is not ("0" or "1" or "FALSE" or "TRUE" or "NULL"))throw new FormatException("Play 保留原版判定线，仅支持 0/false 关闭、1/true 开启，不切换样式");
+if(raw is not ("0" or "1" or "2" or "3" or "4" or "FALSE" or "TRUE" or "NULL" or "DEFAULT"))throw new FormatException("无法读取判定线状态");
 float duration=0;if(values.Count>1&&!TryParseCommandDuration(values[1],bpm,out duration))throw new FormatException("过渡时长无法读取");
 return new AlphaDisplayEvent{Name=name,Time=time,Duration=duration,Value=raw is "0" or "FALSE" ? 0 : 1}; }
 var value=name.StartsWith("SHOW")?(values[0].Equals("true",StringComparison.OrdinalIgnoreCase)||values[0]=="1"?1:0):float.Parse(values[0],CultureInfo.InvariantCulture);
@@ -63,6 +63,7 @@ static bool TryParseCommandDuration(string text,float bpm,out float seconds)=>Al
         var size = 0f;
         var font = string.Empty;
         var color = "FFFFFF";
+        var origin = "TopLeft";
         var subtitleIndex = 0;
         var style = "Fade";
         var transition = 0f;
@@ -113,6 +114,9 @@ static bool TryParseCommandDuration(string text,float bpm,out float seconds)=>Al
                 transition = Math.Max(0f, transition);
             }
             if (values.Count > 9 && values[9].Length > 0) color = values[9].TrimStart('#');
+            if (values.Count > 10 && values[10].Length > 0 &&
+                !AlphaCommandGrammar.TryNormalizeSubtitleOrigin(values[10], out origin))
+                return false;
         }
         else
         for (var index = 1; index < values.Count; index++)
@@ -122,7 +126,7 @@ static bool TryParseCommandDuration(string text,float bpm,out float seconds)=>Al
                 continue;
             if (TryParseSubtitleOption(
                     value, bpm, ref font, ref subtitleIndex,
-                    ref style, ref transition, ref color))
+                    ref style, ref transition, ref color, ref origin))
                 continue;
             if (duration < 0f &&
                 TryParseCommandDuration(value, bpm, out var parsedDuration))
@@ -144,6 +148,7 @@ static bool TryParseCommandDuration(string text,float bpm,out float seconds)=>Al
             font = font,
             index = subtitleIndex,
             style = style,
+            origin = origin,
             transition = transition, color = color, RGB = uint.Parse(color, NumberStyles.HexNumber, CultureInfo.InvariantCulture)
         };
         return true;
@@ -200,7 +205,8 @@ static bool TryParseCommandDuration(string text,float bpm,out float seconds)=>Al
         ref int index,
         ref string style,
         ref float transition,
-        ref string color)
+        ref string color,
+        ref string origin)
     {
         var equals = text.IndexOf('=');
         if (equals <= 0)
@@ -223,6 +229,8 @@ static bool TryParseCommandDuration(string text,float bpm,out float seconds)=>Al
                        index >= 0;
             case "style":
                 return AlphaCommandGrammar.TryNormalizeSubtitleStyle(value, out style);
+            case "origin":
+                return AlphaCommandGrammar.TryNormalizeSubtitleOrigin(value, out origin);
             case "transition":
                 if (!TryParseCommandDuration(value, bpm, out transition))
                     return false;

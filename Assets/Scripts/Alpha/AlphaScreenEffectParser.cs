@@ -9,7 +9,8 @@ namespace MajdataPlay.Alpha
         public static ScreenEffectEvent Parse(string token, double time, float bpm)
         {
             if(!AlphaCommandGrammar.TryValidate(token,bpm,out var error)) throw new FormatException(error);
-            if(!TryParseScreenEffect(token,time,bpm,out var change)) throw new FormatException("未知滤镜："+token);
+            if (!TryParseScreenEffect(token, time, bpm, out var change) || change.effect == null)
+                throw new FormatException("无法读取滤镜：" + token);
             return change;
         }
         static bool TryReadCommand(string token, AlphaCommandKind kind, out AlphaCommandDescriptor descriptor, out string body)
@@ -28,13 +29,20 @@ namespace MajdataPlay.Alpha
         var effect = descriptor.Canonical;
         // FADE is FLASH aimed at black, so its strength is applied negatively.
         var negated = descriptor.negatesIntensity;
-        if (body.Length < 3 || body[0] != '(' || body[^1] != ')')
-            return true;
-
-        var values = body.Substring(1, body.Length - 2).Split(',');
+        if (body.Length >= 2 && body[0] == '(' && body[^1] == ')')
+            body = body.Substring(1, body.Length - 2);
+        else if (effect != "Flip")
+            return false;
+        var values = body.Split(',');
         var rotatePV = false;
-        if (effect == "Rotate" && values.Length > 1 && bool.TryParse(values[^1].Trim(), out rotatePV))
+        if ((effect == "Rotate" || effect == "Move") && values.Length > 1 && bool.TryParse(values[^1].Trim(), out rotatePV))
             Array.Resize(ref values, values.Length - 1);
+        var flipNotesOnly = true;
+        if (effect == "Flip" && values.Length > 1 && bool.TryParse(values[^1].Trim(), out var requestedNotesOnly))
+        {
+            flipNotesOnly = requestedNotesOnly;
+            Array.Resize(ref values, values.Length - 1);
+        }
         var gradient = effect == "Vignette";
         if (effect == "Vignette" && values.Length >= 3 && bool.TryParse(values[^1].Trim(), out var requestedGradient)) {
             gradient=requestedGradient; Array.Resize(ref values, values.Length - 1);
@@ -50,13 +58,20 @@ namespace MajdataPlay.Alpha
                 time = time,
                 effect = effect,
                 gradient = gradient,
-                rotatePV = rotatePV,
+                flipNotesOnly = flipNotesOnly,
+                rotatePV = effect == "Rotate" && rotatePV,
+                movePV = effect == "Move" && rotatePV,
                 attack = 0f,
                 release = 0f
             };
             var durationIndex = -1;
             switch (effect)
             {
+                case "Flip":
+                    instant.intensity = 1;
+                    instant.paramA = F(1);
+                    durationIndex = 2;
+                    break;
                 case "Move":
                     if (values.Length != 4)
                         return true;
@@ -115,7 +130,9 @@ namespace MajdataPlay.Alpha
                 time = time,
                 effect = effect,
                 gradient = gradient,
-                rotatePV = rotatePV,
+                flipNotesOnly = flipNotesOnly,
+                rotatePV = effect == "Rotate" && rotatePV,
+                movePV = effect == "Move" && rotatePV,
                 stateful = true,
                 enabled = enabled
             };
@@ -136,6 +153,10 @@ namespace MajdataPlay.Alpha
             var transitionIndex = -1;
             switch (effect)
             {
+                case "Flip":
+                    state.intensity = 1;
+                    state.paramA = values.Length > 1 ? F(1) : 0;
+                    break;
                 case "Move":
                 {
                     if (values.Length is < 3 or > 4)
@@ -215,106 +236,7 @@ namespace MajdataPlay.Alpha
             return true;
         }
 
-        if (values.Length == 2)
-        {
-            var duration = D(0);
-            var intensity = F(1);
-            if (float.IsNaN(duration) || float.IsNaN(intensity))
-                return true;
-
-            change = new ScreenEffectEvent
-            {
-                time = time,
-                effect = effect,
-                gradient = gradient,
-                rotatePV = rotatePV,
-                duration = Math.Max(0f, duration),
-                intensity = negated ? -Math.Abs(intensity) : intensity
-            };
-            if (effect == "Tint")
-                change.color = "FFFFFF";
-            else if (effect == "Move")
-            {
-                change.intensity = 1f;
-                change.paramA = intensity;
-                change.paramB = 0f;
-            }
-            return true;
-        }
-
-        // The oldest form is (attack,hold,release,strength) plus the one extra value
-        // some effects take. Anything past that used to be dropped without a word.
-        var envelopeMaximum = effect is "Move" or "Tint" or "Shake" ? 5 : 4;
-        if (values.Length < 4 || values.Length > envelopeMaximum)
-            return true;
-        var attack = D(0);
-        var holdFor = D(1);
-        var release = D(2);
-        if (float.IsNaN(attack) || float.IsNaN(holdFor) || float.IsNaN(release))
-            return true;
-        attack = Math.Max(0f, attack);
-        holdFor = Math.Max(0f, holdFor);
-        release = Math.Max(0f, release);
-
-        var v2 = new ScreenEffectEvent
-        {
-            time = time,
-            effect = effect,
-            gradient = gradient,
-            attack = attack,
-            rotatePV = rotatePV,
-            holdTime = holdFor,
-            release = release,
-            duration = attack + holdFor + release
-        };
-
-        switch (effect)
-        {
-            case "Move":
-            {
-                var dx = F(3);
-                var dy = values.Length >= 5 ? F(4) : 0f;
-                if (float.IsNaN(dx) || float.IsNaN(dy))
-                    return true;
-                v2.intensity = 1f;
-                v2.paramA = dx;
-                v2.paramB = dy;
-                break;
-            }
-            case "Tint":
-            {
-                var amount = F(3);
-                if (float.IsNaN(amount))
-                    return true;
-                var hex = values.Length >= 5 ? values[4].Trim().TrimStart('#') : "FFFFFF";
-                if (hex.Length != 6 || !hex.All(Uri.IsHexDigit))
-                    return true;
-                v2.intensity = amount;
-                v2.color = hex.ToUpperInvariant();
-                break;
-            }
-            case "Shake":
-            {
-                var strength = F(3);
-                if (float.IsNaN(strength))
-                    return true;
-                v2.intensity = strength;
-                var freq = values.Length >= 5 ? F(4) : 18f;
-                v2.paramA = float.IsNaN(freq) || freq <= 0f ? 18f : freq;
-                break;
-            }
-            default:
-            {
-                var intensity = F(3);
-                if (float.IsNaN(intensity))
-                    return true;
-                v2.intensity = negated ? -Math.Abs(intensity) : intensity;
-                break;
-            }
-        }
-
-        change = v2;
-        return true;
+        return false;
     }
 
     }

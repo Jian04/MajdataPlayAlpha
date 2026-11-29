@@ -110,6 +110,10 @@ namespace ManagedBass.Fx
         /// In cases when the bass pattern drifts a bit around a nominal beat rate (e.g. drummer is again drunken ;-), the BPM algorithm may report incorrect harmonic one-halft to one-thirdth of the correct BPM value.
         /// In such case the system could for example report BPM value of 50 or 100 instead of correct BPM value of 150.
         /// </para>
+        /// <para>
+        /// BASS_FX calls <paramref name="Procedure"/> directly: keep a reference to it while it can be called (until the detection has finished, also in the background).
+        /// On AOT runtimes such as IL2CPP it must be a static method marked with a MonoPInvokeCallback attribute.
+        /// </para>
         /// </remarks>
         /// <exception cref="Errors.Handle"><paramref name="Channel" /> is not valid.</exception>
         /// <exception cref="Errors.Decode">The <paramref name="Channel" /> is not a decoding channel. Make sure the channel was created using the <see cref="BassFlags.Decode"/> flag.</exception>
@@ -137,6 +141,10 @@ namespace ManagedBass.Fx
         /// <item><term>BASS_ERROR_ILLPARAM</term><description></description></item>
         /// <item><term>BASS_ERROR_ALREADY</term><description></description></item>
         /// </list>
+        /// </para>
+        /// <para>
+        /// BASS_FX calls <paramref name="Procedure"/> directly: keep a reference to it until <see cref="BPMFree" /> is called or the channel is freed.
+        /// On AOT runtimes such as IL2CPP it must be a static method marked with a MonoPInvokeCallback attribute.
         /// </para>
         /// </remarks>
         /// <exception cref="Errors.Handle"><paramref name="Handle" /> is not valid.</exception>
@@ -182,7 +190,13 @@ namespace ManagedBass.Fx
         /// <param name="Procedure">User defined function to receive the beat position values.</param>
         /// <param name="User">User instance data to pass to the callback function.</param>
         /// <returns>If successful, <see langword="true" /> is returned, else <see langword="false" /> is returned. Use <see cref="Bass.LastError" /> to get the error code.</returns>
-        /// <remarks>This method works pretty much as a mix of <see cref="BPMBeatCallbackSet" /> and <see cref="BPMDecodeGet" />.</remarks>
+        /// <remarks>
+        /// <para>This method works pretty much as a mix of <see cref="BPMBeatCallbackSet" /> and <see cref="BPMDecodeGet" />.</para>
+        /// <para>
+        /// BASS_FX calls <paramref name="Procedure"/> directly: keep a reference to it while it can be called (until the detection has finished, also in the background).
+        /// On AOT runtimes such as IL2CPP it must be a static method marked with a MonoPInvokeCallback attribute.
+        /// </para>
+        /// </remarks>
         /// <exception cref="Errors.Handle"><paramref name="Channel" /> is not valid.</exception>
         /// <exception cref="Errors.Decode">The <paramref name="Channel" /> is not a decoding channel. Make sure the channel was created using the <see cref="BassFlags.Decode"/> flag.</exception>
         /// <exception cref="Errors.Parameter">An illegal parameter was specified.</exception>
@@ -201,6 +215,10 @@ namespace ManagedBass.Fx
         /// This method works on real-time (buffered) as well as on decoding channels and might also be used together with Tempo channels.
         /// <para><see cref="BPMBeatFree" /> must be called at the end to free the real-time beat position callback and resources.</para>
         /// <para>Note: You should call <see cref="BPMBeatCallbackReset" /> after you have changed the position of the stream when called from a <see cref="SyncFlags.Mixtime"/> <see cref="SyncProcedure" />.</para>
+        /// <para>
+        /// BASS_FX calls <paramref name="Procedure"/> directly: keep a reference to it until <see cref="BPMBeatFree" /> is called or the channel is freed.
+        /// On AOT runtimes such as IL2CPP it must be a static method marked with a MonoPInvokeCallback attribute.
+        /// </para>
         /// </remarks>
         /// <exception cref="Errors.Handle"><paramref name="Handle" /> is not valid.</exception>
         [DllImport(DllName, EntryPoint="BASS_FX_BPM_BeatCallbackSet")]

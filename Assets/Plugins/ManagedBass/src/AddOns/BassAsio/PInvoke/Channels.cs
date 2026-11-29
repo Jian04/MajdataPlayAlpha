@@ -23,6 +23,10 @@ namespace ManagedBass.Asio
         /// You might also use this function on an already enabled ASIO channel if you just want to change the <see cref="AsioProcedure" /> which should be used.
 		/// However changing the callback procedure to <see langword="null" /> would disable the channel - which is only possible, if the ASIO device is stopped.
         /// </para>
+        /// <para>
+        /// BASSASIO calls <paramref name="Procedure"/> directly: keep a reference to it while the channel uses it.
+        /// On AOT runtimes such as IL2CPP it must be a static method marked with a MonoPInvokeCallback attribute.
+        /// </para>
 		/// </remarks>
         /// <exception cref="Errors.Init"><see cref="Init" /> has not been successfully called.</exception>
         /// <exception cref="Errors.Start">The device has been started - it needs to be stopped before (dis)enabling channels.</exception>

@@ -49,6 +49,7 @@ namespace MajdataPlay.IO
             newStates[16] = C;
             newStates.Slice(18).CopyTo(newStates.Slice(17));
             newStates = newStates.Slice(0, 33);
+            MajdataPlay.Alpha.AlphaJudgementTransform.RemapSensors(newStates);
 
             for (var i = 0; i < 33; i++)
             {

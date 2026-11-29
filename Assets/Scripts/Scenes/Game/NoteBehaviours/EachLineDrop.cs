@@ -1,6 +1,7 @@
 using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Game.Notes;
+using MajdataPlay.Scenes.Game.Utils;
 using MajdataPlay.Scenes.Game.Buffers;
 using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Settings;
@@ -49,6 +50,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         float _noteAppearRate = 0.265f;
         
         SpriteRenderer _sr;
+        UserSetting _userSetting = new();
         MaterialPropertyBlock _alphaProperties;
         bool _alphaModified;
         MajdataPlay.Alpha.AlphaVisualTimeline _alphaTimeline;
@@ -60,10 +62,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _alphaModified = timeline.HasSkinEffects;
             var now = _noteController.ThisFrameSec;
             MajdataPlay.Alpha.AlphaNoteMaterial.Apply(_sr, ref _alphaProperties,
-                timeline.Color("tap", timing, now, true, false, false),
-                timeline.Alpha("tap", timing, now, true, false, false));
+                timeline.Color("tap", timing, now, true, false, false, out var tintStrength),
+                timeline.Alpha("tap", timing, now, true, false, false), tintStrength: tintStrength);
         }
-        GameSetting _gameSetting = new();
         INoteController _noteController;
         NotePoolManager _poolManager;
 
@@ -77,8 +78,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             base.Awake();
             _noteController = Majdata<INoteController>.Instance!;
             _poolManager = FindObjectOfType<NotePoolManager>();
-            _gameSetting = MajEnv.Settings;
-            _noteAppearRate = _gameSetting.Debug.NoteAppearRate;
+            _userSetting = MajEnv.UserSettings;
+            _noteAppearRate = _userSetting.Game.NoteAppearRate;
             _sr = gameObject.GetComponent<SpriteRenderer>();
             _sr.sprite = null!;
             RendererState = RendererStatus.Off;
@@ -106,6 +107,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _sr.sprite = _curvSprites[curvLength - 1];
             Transform.localScale = new Vector3(1.225f / 4.8f, 1.225f / 4.8f, 1f);
             Transform.rotation = Quaternion.Euler(0, 0, -45f * (startPosition - 1));
+            NoteHelper.Sorting.Apply(_sr, NoteHelper.Sorting.NoteLayer.TapLines, 100);
             State = NoteStatus.Inited;
             RendererState = RendererStatus.Off;
             _distanceProvider = poolingInfo.DistanceProvider;

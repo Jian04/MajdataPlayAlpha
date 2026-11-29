@@ -17,6 +17,7 @@ namespace MajdataPlay.Alpha
         public string SourcePath { get; set; } = "";
         public double TimelineStart { get; set; }
         public double SourceOffset { get; set; }
+        public double SourceDuration { get; set; }
         public double Duration { get; set; }
         public bool IsStillImage { get; set; }
         public double Volume { get; set; } = 1;
@@ -40,6 +41,26 @@ namespace MajdataPlay.Alpha
         [JsonIgnore] internal bool HasAudio => Clips.Any(c => c.Track == 1);
         [JsonIgnore] internal bool HasVideo => Clips.Any(c => c.Track == 0);
         [JsonIgnore] internal double End => Clips.Select(c => c.End).DefaultIfEmpty(0).Max();
+
+        // Match ViewAlpha's pass-through for one untrimmed default PV.
+        internal string GetDefaultVideoPassThrough(string folder)
+        {
+            var video = Clips.Where(c => c.Track == 0).Take(2).ToArray();
+            if (video.Length != 1) return null;
+            var clip = video[0];
+            if (clip.IsStillImage || clip.TrackIndex != 0 || clip.TimelineStart > .0001 ||
+                clip.SourceOffset > .0001 || clip.Duration + .02 < clip.SourceDuration) return null;
+
+            var files = Directory.GetFiles(folder);
+            foreach (var name in new[] { "pv.mp4", "mv.mp4", "bg.mp4" })
+            {
+                var candidate = Array.Find(files, file => Path.GetFileName(file).Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (candidate == null) continue;
+                return Path.GetFullPath(candidate).Equals(clip.SourcePath, StringComparison.OrdinalIgnoreCase) ? candidate : null;
+            }
+            return null;
+        }
+
         internal static AlphaMediaTimeline Load(string folder)
         {
             var file = Path.Combine(folder, "media_timeline.json");
@@ -54,6 +75,7 @@ namespace MajdataPlay.Alpha
                 clip.SourcePath = Path.GetFullPath(Path.IsPathRooted(clip.SourcePath) ? clip.SourcePath : Path.Combine(folder, clip.SourcePath));
                 clip.TimelineStart = Nonnegative(clip.TimelineStart);
                 clip.SourceOffset = Nonnegative(clip.SourceOffset);
+                clip.SourceDuration = Math.Max(clip.SourceOffset + clip.Duration, Nonnegative(clip.SourceDuration));
                 clip.Volume = Clamp(clip.Volume, 0, 4, 1);
                 clip.Opacity = Clamp(clip.Opacity, 0, 1, 1);
                 clip.Brightness = Clamp(clip.Brightness, -1, 1, 0);

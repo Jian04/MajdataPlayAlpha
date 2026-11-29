@@ -87,6 +87,35 @@ namespace MajdataPlay.Alpha
                 var tangent = Sample(Math.Min(length, at + .025f)) - Sample(Math.Max(0, at - .025f));
                 poses[i] = new SlidePose(pos.x, pos.y, Mathf.Atan2(tangent.y, tangent.x) * Mathf.Rad2Deg + 180, at);
             }
+            ExtendSlideMetadata Complete(ParsingSlideArea[] areas, float fraction, float[] progress)
+            {
+                var final = poses[poses.Length - 1];
+                var angle = (final.RotZ - 180) * Mathf.Deg2Rad;
+                var left = final.X < 0;
+                var ok = new SlidePose(final.X - Mathf.Cos(angle) * 2.05f, final.Y - Mathf.Sin(angle) * 2.05f, final.RotZ - 180 + (left ? 180 : 0), 0);
+                return new ExtendSlideMetadata(areas, fraction, length, poses, false, ok, left ? SlideOkType.StraightL : SlideOkType.StraightR, SlideFlag.None, true, progress);
+            }
+            if (expression.segments.Count == 1 && expression.segments[0].shape == "SC")
+            {
+                SlideCodeParser.TryParse(expression.segments[0].slideCode, out var code, out _);
+                var raw = SlideCodeJudgment.BuildForEndpoints(length, progress =>
+                {
+                    var point = Sample((float)progress * length);
+                    return new System.Numerics.Complex(point.x, point.y);
+                }, SlideCodeParser.EndsWithLine(code), expression.head, expression.segments[0].end);
+                var codeAreas = new ParsingSlideArea[raw.Length];
+                var entries = new float[raw.Length];
+                for (var i = 0; i < raw.Length; i++)
+                {
+                    var push = Math.Max(0, Mathf.FloorToInt((float)(raw[i].LengthAfterPush / length) * count));
+                    var finish = Math.Max(push, Mathf.FloorToInt((float)(raw[i].LengthAfterFinish / length) * count));
+                    codeAreas[i] = new ParsingSlideArea(i == raw.Length - 1 ? count + 1 : push,
+                        i == raw.Length - 1 ? count + 1 : finish, (SensorArea)raw[i].SensorA,
+                        raw[i].SensorB >= 0 ? (SensorArea?)raw[i].SensorB : null);
+                    entries[i] = i == 0 ? 0 : (float)(raw[i - 1].LengthAfterFinish / length);
+                }
+                return Complete(codeAreas, Math.Max(1f / count, 1 - entries[^1]), entries);
+            }
             var centers = new List<(int Sensor, System.Numerics.Vector2 Center)>();
             var tail = expression.segments[expression.segments.Count - 1].end;
             var keyOnly = expression.head.IsKey && expression.segments.All(s => s.start.IsKey && s.end.IsKey && (!s.hasMiddle || s.middle.IsKey));
@@ -116,11 +145,7 @@ namespace MajdataPlay.Alpha
                 areas[i] = new ParsingSlideArea(i == zones.Count - 1 ? count + 1 : push, finish, (SensorArea)zones[i].Sensor, null);
             }
             var fraction = Math.Max(1f / count, 1 - zones[zones.Count - 1].Entry);
-            var final = poses[poses.Length - 1];
-            var angle = (final.RotZ - 180) * Mathf.Deg2Rad;
-            var left = final.X < 0;
-            var ok = new SlidePose(final.X - Mathf.Cos(angle) * 2.05f, final.Y - Mathf.Sin(angle) * 2.05f, final.RotZ - 180 + (left ? 180 : 0), 0);
-            return new ExtendSlideMetadata(areas, fraction, length, poses, false, ok, left ? SlideOkType.StraightL : SlideOkType.StraightR, SlideFlag.None, true, zones.ConvertAll(z => z.Entry).ToArray());
+            return Complete(areas, fraction, zones.ConvertAll(z => z.Entry).ToArray());
         }
     }
 }

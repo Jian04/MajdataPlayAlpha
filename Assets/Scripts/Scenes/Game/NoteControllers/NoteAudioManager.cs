@@ -27,7 +27,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         bool _isTouchHoldRiserPlaying = false;
 
         Memory<AnswerSoundPoint> _answerTimingPoints = Memory<AnswerSoundPoint>.Empty;
-        AnswerSoundPoint[] _rentedArrayForAnswerSoundPoints = Array.Empty<AnswerSoundPoint>();
+        PooledArray<AnswerSoundPoint> _rentedArrayForAnswerSoundPoints = default;
 
         readonly static bool[] _noteSFXPlaybackRequests = new bool[16];
         readonly static AudioSampleWrap[] _noteSFXs = new AudioSampleWrap[16];
@@ -87,14 +87,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                     _noteSFXs[i] = sfx;
                 }
             }
-            var settings = MajEnv.Settings;
-            if (settings.Debug.OffsetUnit == OffsetUnitOption.Second)
+            var userSettings = MajEnv.UserSettings;
+            var systemSettings = MajEnv.SystemSettings;
+            if (userSettings.Judge.OffsetUnit == OffsetUnitOption.Second)
             {
-                _answerOffsetSec = settings.Judge.AnswerOffset + settings.Debug.DisplayOffset;
+                _answerOffsetSec = userSettings.Judge.AnswerOffset + systemSettings.Debug.DisplayOffset;
             }
             else
             {
-                _answerOffsetSec = (settings.Judge.AnswerOffset + settings.Debug.DisplayOffset) * MajEnv.FRAME_LENGTH_SEC;
+                _answerOffsetSec = (userSettings.Judge.AnswerOffset + systemSettings.Debug.DisplayOffset) * MajEnv.FRAME_LENGTH_SEC;
             }
         }
         private void Start()
@@ -111,8 +112,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             }
             Array.Clear(_noteSFXPlaybackRequests, 0, _noteSFXPlaybackRequests.Length);
             Array.Clear(_noteSFXs, 0, _noteSFXs.Length);
-            Pool<AnswerSoundPoint>.ReturnArray(_rentedArrayForAnswerSoundPoints, true);
-            _rentedArrayForAnswerSoundPoints = Array.Empty<AnswerSoundPoint>();
+            _rentedArrayForAnswerSoundPoints.Dispose();
+            _rentedArrayForAnswerSoundPoints = default;
             _answerTimingPoints = Memory<AnswerSoundPoint>.Empty;
         }
         [Il2CppSetOption(Option.NullChecks, false)]
@@ -405,7 +406,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                     firstBpm = chart.NoteTimings[0].Bpm;
                 }
                 var interval = 60 / firstBpm;
-                using RentedList<AnswerSoundPoint> answerTimingPoints = new();
+                using PooledList<AnswerSoundPoint> answerTimingPoints = new();
 
                 if (!isPracticeMode)
                 {
@@ -438,17 +439,20 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 }
 
                 //Generate AnwserSounds
-                using var simaiTimingBuffer = new RentedList<SimaiTimingPoint>();
+                using var simaiTimingBuffer = new PooledList<SimaiTimingPoint>();
                 simaiTimingBuffer.AddRange(chart.NoteTimings);
                 var timings = simaiTimingBuffer.SelectMany(x =>
                                           {
                                               var timing = x.Timing + _answerOffsetSec;
-                                              using var buffer = new RentedList<AnswerSoundPoint>();
+                                              using var buffer = new PooledList<AnswerSoundPoint>();
                                               var isAnswer = false;
                                               var isMine = false;
                                               foreach (var note in x.Notes)
                                               {
-                                                  if(note.IsSlideNoHead)
+                                                  // A slide path never answers by itself: the star head of a slide is
+                                                  // its own Tap note since MajSimai 3.0 and answers with its own mine
+                                                  // flag, and a slide without a head has nothing to answer.
+                                                  if(note.Type == SimaiNoteType.Slide)
                                                   {
                                                       continue;
                                                   }
@@ -502,7 +506,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                                               };
                                           })
                                           .OrderBy(x => x.Timing);
-                using (var timingBuffer = new RentedList<AnswerSoundPoint>())
+                using (var timingBuffer = new PooledList<AnswerSoundPoint>())
                 {
                     timingBuffer.AddRange(timings);
                     for (var i = 0; i < timingBuffer.Count; i++)
@@ -531,7 +535,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                     answerTimingPoints.AddRange(timingBuffer);
                 }
 
-                _rentedArrayForAnswerSoundPoints = Pool<AnswerSoundPoint>.RentArray(answerTimingPoints.Count, true);
+                _rentedArrayForAnswerSoundPoints = Pool<AnswerSoundPoint>.Rent(answerTimingPoints.Count, true);
                 foreach(var (i, tp) in answerTimingPoints.OrderBy(o => o.Timing).WithIndex())
                 {
                     _rentedArrayForAnswerSoundPoints[i] = tp;

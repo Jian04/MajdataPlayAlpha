@@ -59,7 +59,7 @@ namespace MajdataPlay.Editor
         {
             Debug.LogWarning($"Generating resource manifest for {platform}.");
 
-            var streamingAssetPaths = GetStreamingAssetPaths();
+            var streamingAssetPaths = GetStreamingAssetPaths(platform);
             var v2Hashes = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
             foreach (var relativePath in streamingAssetPaths)
@@ -105,7 +105,7 @@ namespace MajdataPlay.Editor
                 $"{diffPaths.Length} changed or added file(s).");
         }
 
-        private static string[] GetStreamingAssetPaths()
+        private static string[] GetStreamingAssetPaths(BuildTarget platform)
         {
             var root = Application.streamingAssetsPath.TrimEnd(
                 Path.DirectorySeparatorChar,
@@ -114,6 +114,8 @@ namespace MajdataPlay.Editor
             return Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
                             .Select(path => path.Substring(root.Length + 1).Replace('\\', '/'))
                             .Where(IsPackagedResource)
+                            .Where(path => platform != BuildTarget.StandaloneWindows64 ||
+                                           !AlphaReleasePackaging.OmitsStreamingAsset(path))
                             .OrderBy(path => path, StringComparer.Ordinal)
                             .ToArray();
         }

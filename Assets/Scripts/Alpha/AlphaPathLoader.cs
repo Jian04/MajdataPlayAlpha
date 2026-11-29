@@ -26,34 +26,33 @@ namespace MajdataPlay.Scenes.Game
             var obj = Instantiate(slidePrefab[SLIDE_PREFAB_MAP["Ex"]], notes.transform.GetChild(3));
             var slide = obj.GetComponent<ExtendSlideDrop>();
             var starInfos = new TapPoolingInfo?[note.Count];
-            var each = NoteCreateHelper.IsEachNote(note, timing.Notes);
-            if (!note.IsSlideNoHead)
+            var track = note.Note;
+            var each = NoteCreateHelper.IsEachNote(track, timing.Notes);
+            if (note.Head is { } head)
                 for (var i = 0; i < note.Count; i++)
                     if (expression.position.IsTouch)
                     {
-                        var head = new SimaiNote { Type = SimaiNoteType.Touch, StartPosition = note.StartPosition, TouchArea = note.TouchArea,
-                            IsBreak = note.IsBreak, IsEx = note.IsEx, IsMine = note.IsMine, IsHanabi = note.IsHanabi, RawContent = note.RawContent };
-                        var headTimeline = AlphaSimaiParser.ForNote(note);
-                        if (!ReferenceEquals(headTimeline, AlphaSimaiParser.Current)) AlphaSimaiParser.Current.NoteOverrides[head] = headTimeline;
-                        if (AlphaSimaiParser.Current.NoteContexts.TryGetValue(note, out var headContext)) AlphaSimaiParser.Current.NoteContexts[head] = headContext;
-                        _poolManager.AddTouch(CreateTouch(head, timing, touchMembers));
+                        var touch = new SimaiNote { Type = SimaiNoteType.Touch, StartPosition = head.StartPosition, TouchArea = head.TouchArea,
+                            IsBreak = head.IsBreak, IsEx = head.IsEx, IsMine = head.IsMine, IsHanabi = head.IsHanabi, RawContent = head.RawContent };
+                        AlphaSimaiParser.BindAlias(head, touch);
+                        _poolManager.AddTouch(CreateTouch(touch, timing, touchMembers));
                     }
                     else
                     {
-                        var info = CreateStar(note.StartPosition, note, timing);
+                        var info = CreateStar(head.StartPosition, head, note.SlideTime, note.RawContent, timing);
                         _poolManager.AddTap(info); eachNotes.Add(info); starInfos[i] = info;
                     }
             slide.Metadata = metadata;
-            slide.StartPos = note.StartPosition;
+            slide.StartPos = track.StartPosition;
             slide.EndPos = Math.Clamp(expression.path.segments[expression.path.segments.Count - 1].endPosition, 1, 8);
             slide.IsBreak = note.IsSlideBreak;
             slide.IsEach = !note.IsMineSlide && (each || note.Count > 1);
             slide.IsMine = note.IsMineSlide;
-            slide.IsFake = AlphaFakeNotes.IsFake(note, timing, true);
+            slide.IsFake = AlphaFakeNotes.IsFake(track, timing, true);
             slide.AlphaExpression = note.RawContent;
-            slide.AlphaTimeline = AlphaSimaiParser.ForNote(note);
-            slide.AlphaEachInStream = AlphaSimaiParser.StateEach(note);
-            slide.Speed = Math.Abs(NoteSpeed * AlphaSimaiParser.ForNote(note).HSpeed("slide", timing.Timing, 1, false, false, false));
+            slide.AlphaTimeline = AlphaSimaiParser.ForNote(track);
+            slide.AlphaEachInStream = AlphaSimaiParser.StateEach(track);
+            slide.Speed = Math.Abs(NoteSpeed * slide.AlphaTimeline.HSpeed("slide", timing.Timing, 1, false, false, false));
             slide.StartTiming = (float)note.SlideStartTime;
             slide.Timing = (float)timing.Timing;
             slide.Length = (float)note.SlideTime;
@@ -61,9 +60,9 @@ namespace MajdataPlay.Scenes.Game
             slide.IsSlideNoTrack = _isSlideNoTrack;
             slide.Multiple = note.Count;
             var bars = metadata.ArrowPoses.Length - 2;
-            if (MajEnv.Settings.Display.SlideSortOrder == MajdataPlay.Settings.JudgeModeOption.Classic) _slideLayer += bars;
+            if (MajEnv.UserSettings.Judge.SlideSortOrder == MajdataPlay.Settings.JudgeModeOption.Classic) _slideLayer += bars;
             slide.SortOrder = _slideLayer;
-            if (MajEnv.Settings.Display.SlideSortOrder != MajdataPlay.Settings.JudgeModeOption.Classic) _slideLayer -= bars;
+            if (MajEnv.UserSettings.Judge.SlideSortOrder != MajdataPlay.Settings.JudgeModeOption.Classic) _slideLayer -= bars;
             slide.Init();
             UpdateStarRotateSpeed(new CreateSlideResult<ExtendSlideDrop> { SlideInstance = slide, StarInfos = starInfos }, slide.Length, metadata.SlideLength);
             AddSlideToQueue(timing, slide);
@@ -73,18 +72,18 @@ namespace MajdataPlay.Scenes.Game
             MajdataCore.NoteExpressionData expression)
         {
             var end = expression.path.segments[0].end.position;
-            var proxy = new SubSlideNote { Origin = note, RawContent = $"{note.StartPosition}w{end}",
-                StartPosition = note.StartPosition, Type = SimaiNoteType.Slide, IsSlideNoHead = true,
-                IsSlideBreak = note.IsSlideBreak, IsMineSlide = note.IsMineSlide,
+            var start = note.Note.StartPosition;
+            var proxy = new SubSlideNote { Origin = note, RawContent = $"{start}w{end}",
+                StartPosition = start, DrawsHead = false,
                 SlideStartTime = note.SlideStartTime, SlideTime = note.SlideTime };
             var result = CreateWifi(timing, proxy, note.Count);
             var slide = result.SlideInstance;
             slide.EndPos = end;
             var heads = new TapPoolingInfo?[note.Count];
-            if (!note.IsSlideNoHead)
+            if (note.Head is { } star)
                 for (var i = 0; i < note.Count; i++)
                 {
-                    var head = CreateStar(note.StartPosition, note, timing);
+                    var head = CreateStar(start, star, note.SlideTime, note.RawContent, timing);
                     heads[i] = head; _poolManager.AddTap(head); eachNotes.Add(head);
                 }
             slide.Init();

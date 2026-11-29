@@ -44,34 +44,36 @@ namespace HidSharp.Platform.Linux
         }
 
         [DllImport(libudev, EntryPoint = "udev_unref")]
-        static extern void native_udev_unref(IntPtr udev);
-        public override void udev_unref(IntPtr udev)
+        static extern IntPtr native_udev_unref(IntPtr udev);
+        public override IntPtr udev_unref(IntPtr udev)
         {
-            native_udev_unref(udev);
+            return native_udev_unref(udev);
         }
 
         [DllImport(libudev, EntryPoint = "udev_monitor_new_from_netlink")]
-        static extern IntPtr native_udev_monitor_new_from_netlink(IntPtr udev,
-            [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(Utf8Marshaler))] string name);
+        static extern IntPtr native_udev_monitor_new_from_netlink(IntPtr udev, IntPtr name);
         public override IntPtr udev_monitor_new_from_netlink(IntPtr udev, string name)
         {
-            return native_udev_monitor_new_from_netlink(udev, name);
+            var namePtr = Utf8Alloc(name);
+            try { return native_udev_monitor_new_from_netlink(udev, namePtr); }
+            finally { Utf8Free(namePtr); }
         }
 
         [DllImport(libudev, EntryPoint = "udev_monitor_unref")]
-        static extern void native_udev_monitor_unref(IntPtr monitor);
-        public override void udev_monitor_unref(IntPtr monitor)
+        static extern IntPtr native_udev_monitor_unref(IntPtr monitor);
+        public override IntPtr udev_monitor_unref(IntPtr monitor)
         {
-            native_udev_monitor_unref(monitor);
+            return native_udev_monitor_unref(monitor);
         }
 
         [DllImport(libudev, EntryPoint = "udev_monitor_filter_add_match_subsystem_devtype")]
-        static extern int native_udev_monitor_filter_add_match_subsystem_devtype(IntPtr monitor,
-            [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(Utf8Marshaler))] string subsystem,
-            [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(Utf8Marshaler))] string devtype);
+        static extern int native_udev_monitor_filter_add_match_subsystem_devtype(IntPtr monitor, IntPtr subsystem, IntPtr devtype);
         public override int udev_monitor_filter_add_match_subsystem_devtype(IntPtr monitor, string subsystem, string devtype)
         {
-            return native_udev_monitor_filter_add_match_subsystem_devtype(monitor, subsystem, devtype);
+            var subsystemPtr = Utf8Alloc(subsystem);
+            var devtypePtr = Utf8Alloc(devtype);
+            try { return native_udev_monitor_filter_add_match_subsystem_devtype(monitor, subsystemPtr, devtypePtr); }
+            finally { Utf8Free(subsystemPtr); Utf8Free(devtypePtr); }
         }
 
         [DllImport(libudev, EntryPoint = "udev_monitor_enable_receiving")]
@@ -110,18 +112,19 @@ namespace HidSharp.Platform.Linux
         }
 
         [DllImport(libudev, EntryPoint = "udev_enumerate_unref")]
-        static extern void native_udev_enumerate_unref(IntPtr enumerate);
-        public override void udev_enumerate_unref(IntPtr enumerate)
+        static extern IntPtr native_udev_enumerate_unref(IntPtr enumerate);
+        public override IntPtr udev_enumerate_unref(IntPtr enumerate)
         {
-            native_udev_enumerate_unref(enumerate);
+            return native_udev_enumerate_unref(enumerate);
         }
 
         [DllImport(libudev, EntryPoint = "udev_enumerate_add_match_subsystem")]
-        static extern int native_udev_enumerate_add_match_subsystem(IntPtr enumerate,
-            [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(Utf8Marshaler))] string subsystem);
+        static extern int native_udev_enumerate_add_match_subsystem(IntPtr enumerate, IntPtr subsystem);
         public override int udev_enumerate_add_match_subsystem(IntPtr enumerate, string subsystem)
         {
-            return native_udev_enumerate_add_match_subsystem(enumerate, subsystem);
+            var subsystemPtr = Utf8Alloc(subsystem);
+            try { return native_udev_enumerate_add_match_subsystem(enumerate, subsystemPtr); }
+            finally { Utf8Free(subsystemPtr); }
         }
 
         [DllImport(libudev, EntryPoint = "udev_enumerate_scan_devices")]
@@ -146,19 +149,19 @@ namespace HidSharp.Platform.Linux
         }
 
         [DllImport(libudev, EntryPoint = "udev_list_entry_get_name")]
-        [return: MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(Utf8Marshaler))]
-        static extern string native_udev_list_entry_get_name(IntPtr entry);
+        static extern IntPtr native_udev_list_entry_get_name(IntPtr entry);
         public override string udev_list_entry_get_name(IntPtr entry)
         {
-            return native_udev_list_entry_get_name(entry);
+            return Utf8ToString(native_udev_list_entry_get_name(entry));
         }
 
         [DllImport(libudev, EntryPoint = "udev_device_new_from_syspath")]
-        static extern IntPtr native_udev_device_new_from_syspath(IntPtr udev,
-            [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(Utf8Marshaler))] string syspath);
+        static extern IntPtr native_udev_device_new_from_syspath(IntPtr udev, IntPtr syspath);
         public override IntPtr udev_device_new_from_syspath(IntPtr udev, string syspath)
         {
-            return native_udev_device_new_from_syspath(udev, syspath);
+            var syspathPtr = Utf8Alloc(syspath);
+            try { return native_udev_device_new_from_syspath(udev, syspathPtr); }
+            finally { Utf8Free(syspathPtr); }
         }
 
         [DllImport(libudev, EntryPoint = "udev_device_ref")]
@@ -169,36 +172,36 @@ namespace HidSharp.Platform.Linux
         }
 
         [DllImport(libudev, EntryPoint = "udev_device_unref")]
-        static extern void native_udev_device_unref(IntPtr device);
-        public override void udev_device_unref(IntPtr device)
+        static extern IntPtr native_udev_device_unref(IntPtr device);
+        public override IntPtr udev_device_unref(IntPtr device)
         {
-            native_udev_device_unref(device);
+            return native_udev_device_unref(device);
         }
 
         [DllImport(libudev, EntryPoint = "udev_device_get_devnode")]
-        [return: MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(Utf8Marshaler))]
-        static extern string native_udev_device_get_devnode(IntPtr device);
+        static extern IntPtr native_udev_device_get_devnode(IntPtr device);
         public override string udev_device_get_devnode(IntPtr device)
         {
-            return native_udev_device_get_devnode(device);
+            return Utf8ToString(native_udev_device_get_devnode(device));
         }
 
         [DllImport(libudev, EntryPoint = "udev_device_get_parent_with_subsystem_devtype")]
-        static extern IntPtr native_udev_device_get_parent_with_subsystem_devtype(IntPtr device,
-            [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(Utf8Marshaler))] string subsystem,
-            [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(Utf8Marshaler))] string devtype);
+        static extern IntPtr native_udev_device_get_parent_with_subsystem_devtype(IntPtr device, IntPtr subsystem, IntPtr devtype);
         public override IntPtr udev_device_get_parent_with_subsystem_devtype(IntPtr device, string subsystem, string devtype)
         {
-            return native_udev_device_get_parent_with_subsystem_devtype(device, subsystem, devtype);
+            var subsystemPtr = Utf8Alloc(subsystem);
+            var devtypePtr = Utf8Alloc(devtype);
+            try { return native_udev_device_get_parent_with_subsystem_devtype(device, subsystemPtr, devtypePtr); }
+            finally { Utf8Free(subsystemPtr); Utf8Free(devtypePtr); }
         }
 
         [DllImport(libudev, EntryPoint = "udev_device_get_sysattr_value")]
-        [return: MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(Utf8Marshaler))]
-        static extern string native_udev_device_get_sysattr_value(IntPtr device,
-            [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(Utf8Marshaler))] string sysattr);
+        static extern IntPtr native_udev_device_get_sysattr_value(IntPtr device, IntPtr sysattr);
         public override string udev_device_get_sysattr_value(IntPtr device, string sysattr)
         {
-            return native_udev_device_get_sysattr_value(device, sysattr);
+            var sysattrPtr = Utf8Alloc(sysattr);
+            try { return Utf8ToString(native_udev_device_get_sysattr_value(device, sysattrPtr)); }
+            finally { Utf8Free(sysattrPtr); }
         }
 
         [DllImport(libudev, EntryPoint = "udev_device_get_is_initialized")]

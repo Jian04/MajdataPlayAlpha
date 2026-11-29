@@ -1,58 +1,82 @@
 using System;
 using System.Linq;
+using MajdataPlay.Rendering;
 using MajdataPlay.Scenes.Game;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.RenderGraphModule;
-using UnityEngine.Rendering.RenderGraphModule.Util;
-using UnityEngine.Rendering.Universal;
 
 namespace MajdataPlay.Alpha
 {
-    // Final image processing only: no transform, collider, input or judgment writes.
-    public sealed class AlphaScreenRenderFeature : ScriptableRendererFeature
+    // Note transforms are scoped to camera rendering; filters process the final image.
+    public sealed class AlphaScreenRenderFeature : IDisposable
     {
-        ScreenPass _pass;
-        AlphaNoiseRenderPass _noise;
-        public override void Create()
+        static AlphaScreenRenderFeature _instance;
+        readonly ScreenPass _pass = new();
+        readonly AlphaNoiseRenderPass _noise = new();
+        readonly AlphaNoteRenderTransform _notes = new();
+        readonly AlphaVignettePass _vignette = new();
+        bool _drawFilters, _drawVignette, _drawNoise;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void Initialize()
         {
-            RenderPipelineManager.beginCameraRendering -= BeforeCamera;
-            _pass?.Dispose();
-            _noise?.Dispose(); _noise=new AlphaNoiseRenderPass();
-            _pass = new ScreenPass { renderPassEvent = RenderPassEvent.AfterRenderingPostProcessing, requiresIntermediateTexture = true };
-            _pass.ConfigureInput(ScriptableRenderPassInput.Color);
-            RenderPipelineManager.beginCameraRendering += BeforeCamera;
+            _instance?.Dispose();
+            _instance = new AlphaScreenRenderFeature();
+            RenderPipelineManager.beginCameraRendering += _instance.BeforeCamera;
+            RenderPipelineManager.endCameraRendering += _instance.AfterCamera;
+            MajCameraRenderExtensions.RequiresPostProcessing = _instance.NeedsPostProcessing;
+            MajCameraRenderExtensions.PostProcess = _instance.Render;
         }
-        void BeforeCamera(ScriptableRenderContext context,Camera camera)
+        static bool IsGameplayCamera(Camera camera) => camera.cameraType == CameraType.Game && camera == Camera.main;
+
+        void BeforeCamera(ScriptableRenderContext context, Camera camera)
         {
-            if(camera.cameraType!=CameraType.Game || camera.TryGetComponent<UniversalAdditionalCameraData>(out var data) && data.renderType!=CameraRenderType.Base) return;
-            var controller=Majdata<INoteController>.Instance;
-            if(controller is GamePlayManager gameplay && !gameplay.IsStart) { _noise?.Reset();return; }
-            // Build warning geometry before culling, including the first frame
-            // after loading or seeking. AddRenderPasses runs after culling.
-            if(controller!=null && AlphaSimaiParser.Current.HasNoise) _noise?.Prepare(AlphaSimaiParser.Current);
-            else _noise?.Reset();
-        }
-        public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
-        {
-            if (renderingData.cameraData.cameraType != CameraType.Game || renderingData.cameraData.renderType != CameraRenderType.Base) return;
+            _notes.Restore();
+            _drawFilters = _drawVignette = _drawNoise = false;
+            if (!IsGameplayCamera(camera)) return;
             var controller = Majdata<INoteController>.Instance;
-            // Loading/error screens must not sample the uninitialized song clock.
-            if (controller is GamePlayManager gameplay && !gameplay.IsStart) { _pass?.Reset(); _noise?.Reset(); return; }
+            if (controller == null || controller is GamePlayManager gameplay && !gameplay.IsStart)
+            {
+                _noise.Reset();
+                _pass.Reset();
+                return;
+            }
             var timeline = AlphaSimaiParser.Current;
-            if(controller!=null && timeline.HasNoise) { if(_noise.Prepare(timeline)) renderer.EnqueuePass(_noise); } else _noise?.Reset();
-            if (controller == null || !timeline.HasScreenEffects) { _pass?.Reset(); return; }
-            if (!timeline.NeedsScreenRender(controller.ThisFrameSec)) { _pass?.Reset(); return; }
-            if (_pass != null && _pass.Prepare(timeline, controller.ThisFrameSec, FieldRect(renderingData.cameraData.camera))) renderer.EnqueuePass(_pass);
+            var time = controller.ThisFrameSec;
+            if (timeline.HasNoise) _drawNoise = _noise.Prepare(timeline);
+            else _noise.Reset();
+            _notes.Apply(timeline, time);
+            if (!timeline.HasScreenEffects) { _pass.Reset(); return; }
+
+            var field = FieldRect(camera);
+            _drawVignette = _vignette.Prepare(timeline, time, field, new Rect(0, 0, 1, 1));
+            if (timeline.NeedsScreenRender(time)) _drawFilters = _pass.Prepare(timeline, time, field);
+            else _pass.Reset();
+        }
+        void AfterCamera(ScriptableRenderContext context, Camera camera) => _notes.Restore();
+
+        bool NeedsPostProcessing(Camera camera) => IsGameplayCamera(camera) && (_drawFilters || _drawVignette || _drawNoise);
+
+        void Render(CommandBuffer commands, Camera camera, RenderTexture target)
+        {
+            if (_drawNoise) _noise.Render(commands, camera, target);
+            if (_drawFilters) _pass.Render(commands, target);
+            if (_drawVignette) _vignette.Render(commands, target);
         }
         static RectTransform _playfield;
         static readonly Vector3[] _corners = new Vector3[4];
+        internal static RectTransform FindMainDisplay()
+        {
+            foreach (var canvas in UnityEngine.Object.FindObjectsByType<ScreenPosCanvasLayoutApplier>(FindObjectsSortMode.None))
+                if (canvas.transform.Find("Main_Display") is RectTransform main) return main;
+            return null;
+        }
+
         internal static Vector4 FieldRect(Camera camera)
         {
             if (!_playfield)
             {
-                var mover = UnityEngine.Object.FindObjectsByType<ScreenPosCanvasMover>(FindObjectsSortMode.None).FirstOrDefault();
-                if (mover) _playfield = mover.GetComponent<RectTransform>();
+                _playfield = FindMainDisplay();
             }
             if (!_playfield) return new Vector4(0, 0, 1, 1);
             _playfield.GetWorldCorners(_corners);
@@ -60,22 +84,30 @@ namespace MajdataPlay.Alpha
             var upper = camera.WorldToViewportPoint(_corners[2]);
             return new Vector4(Mathf.Min(lower.x, upper.x), Mathf.Min(lower.y, upper.y), Mathf.Max(lower.x, upper.x), Mathf.Max(lower.y, upper.y));
         }
-        protected override void Dispose(bool disposing) { RenderPipelineManager.beginCameraRendering-=BeforeCamera; _pass?.Dispose(); _noise?.Dispose(); }
+        public void Dispose()
+        {
+            RenderPipelineManager.beginCameraRendering -= BeforeCamera;
+            RenderPipelineManager.endCameraRendering -= AfterCamera;
+            MajCameraRenderExtensions.RequiresPostProcessing = null;
+            MajCameraRenderExtensions.PostProcess = null;
+            _notes.Restore();
+            _vignette?.Dispose();
 
-        sealed class ScreenPass : ScriptableRenderPass
+            _pass?.Dispose();
+            _noise?.Dispose();
+        }
+
+        sealed class ScreenPass
         {
             Material _material;
             AlphaVisualTimeline _timeline;
             float _time, _lastTime = float.NaN;
-            readonly RTHandle[] _history = new RTHandle[3];
-            readonly TextureHandle[] _historyHandles = new TextureHandle[3];
+            readonly RenderTexture[] _history = new RenderTexture[3];
             bool _keepHistory;
             bool _seed;
             int _frames;
             Vector4 _playfieldRect;
             static readonly int InputId = Shader.PropertyToID("_AlphaScreenInput");
-            static readonly int OutputId = Shader.PropertyToID("_AlphaScreenOutput");
-            static readonly int MainTexId = Shader.PropertyToID("_MainTex");
             static readonly string[] Floats = { "_Blur", "_Neon", "_Fade", "_Trail", "_Brightness", "_Saturation", "_Contrast", "_Rainbow", "_EffectTime", "_Flash", "_Vignette", "_VignetteGradient", "_Zoom", "_Glitch", "_TVNoise", "_Hue", "_OffsetX", "_OffsetY", "_Rotate", "_ShatterPhase", "_RipplePhase", "_KaleidoscopeAngle", "_AlphaClipSpace" };
             public bool Prepare(AlphaVisualTimeline timeline, float time, Vector4 playfieldRect)
             {
@@ -88,7 +120,7 @@ namespace MajdataPlay.Alpha
                 if (!_material)
                 {
                     var shader = Resources.Load<Shader>("AlphaScreenEffects");
-                    if (shader) _material = CoreUtils.CreateEngineMaterial(shader);
+                    if (shader) _material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
                 }
                 return _material;
             }
@@ -96,10 +128,19 @@ namespace MajdataPlay.Alpha
             void Configure(int width, int height, bool graph)
             {
                 _material.SetVector("_PlayfieldRect", _playfieldRect);
+                _timeline.ScreenEffect("Flip", _time, out var flip);
+                if (flip?.flipNotesOnly == true) flip = null;
+                var angle = flip == null ? 0f : (flip.paramA % 180f) * Mathf.Deg2Rad;
+                _material.SetVector("_FlipAxis", flip == null ? Vector4.zero :
+                    new Vector4(Mathf.Cos(angle), Mathf.Sin(angle), 0f, 0f));
                 foreach(var filter in MajdataCore.AlphaExtraFilters.All) {
                     var amount=_timeline.ScreenEffect(filter.Canonical,_time,out var ev);
                     _material.SetFloat(filter.Uniform,filter.Canonical=="Kaleidoscope" ? _timeline.KaleidoscopeVisibility(_time) : amount);
-                    if(filter.Canonical=="Shatter") CoreUtils.SetKeyword(_material,"ALPHA_SHATTER",amount>.0001f);
+                    if (filter.Canonical == "Shatter")
+                    {
+                        if (amount > .0001f) _material.EnableKeyword("ALPHA_SHATTER");
+                        else _material.DisableKeyword("ALPHA_SHATTER");
+                    }
                     if(filter.Canonical=="Kaleidoscope") _material.SetFloat("_KaleidoscopeAngle",amount*Mathf.Deg2Rad);
                     if(filter.Canonical is "Shatter" or "Ripple") _material.SetFloat("_"+filter.Canonical+"Phase",ev==null?0:_time-(float)ev.time);
                 }
@@ -114,14 +155,14 @@ namespace MajdataPlay.Alpha
                 _material.SetFloat("_EffectTime", _time);
                 _material.SetFloat("_Flash", Mathf.Clamp(Value("Flash"), -1, 1));
                 var vignette = _timeline.ScreenEffect("Vignette", _time, out var vignetteEvent);
-                _material.SetFloat("_Vignette", Mathf.Clamp01(vignette));
+                _material.SetFloat("_Vignette", 0);
                 _material.SetFloat("_VignetteGradient", vignetteEvent?.gradient == true ? 1f : 0f);
                 _material.SetFloat("_Zoom", Value("Zoom"));
                 _material.SetFloat("_Glitch", Mathf.Clamp01(Value("Glitch")));
                 _material.SetFloat("_TVNoise", Mathf.Clamp01(Value("TVNoise")));
                 _material.SetFloat("_Hue", Value("Hue") * Mathf.Deg2Rad);
-                // Sampling uses the inverse transform of ViewAlpha's visual rotation.
-                _material.SetFloat("_Rotate", -Value("Rotate") * Mathf.Deg2Rad);
+                // ROTATE is applied to note roots before camera culling.
+                _material.SetFloat("_Rotate", 0f);
                 var tint = _timeline.ScreenEffect("Tint", _time, out var tintEvent);
                 var color = Color.black;
                 if (tintEvent != null && !string.IsNullOrEmpty(tintEvent.color)) ColorUtility.TryParseHtmlString("#" + tintEvent.color, out color);
@@ -140,112 +181,90 @@ namespace MajdataPlay.Alpha
                 _material.SetFloat("_OffsetY", y);
                 _material.SetFloat("_AlphaClipSpace", graph ? 1 : 0);
                 _material.SetVector("_MainTex_TexelSize", new Vector4(1f / width, 1f / height, width, height));
-                for (var i = 0; i < 3; i++) _material.SetTexture(i == 0 ? "_HistoryTex" : "_HistoryTex" + (i + 1), _history[i] != null ? _history[i].rt : Texture2D.blackTexture);
+                for (var i = 0; i < 3; i++) _material.SetTexture(i == 0 ? "_HistoryTex" : "_HistoryTex" + (i + 1), _history[i] != null ? _history[i] : Texture2D.blackTexture);
             }
             void EnsureHistory(RenderTextureDescriptor descriptor)
             {
                 if (!_keepHistory) return;
-                if (_history[0] != null && _history[0].rt.width == descriptor.width && _history[0].rt.height == descriptor.height) return;
+                if (_history[0] != null && _history[0].width == descriptor.width && _history[0].height == descriptor.height) return;
                 ReleaseHistory();
                 descriptor.depthBufferBits = 0;
                 descriptor.msaaSamples = 1;
                 descriptor.useMipMap = false;
                 descriptor.autoGenerateMips = false;
-                for (var i = 0; i < 3; i++) _history[i] = RTHandles.Alloc(descriptor, name: "AlphaTrail" + i);
+                for (var i = 0; i < 3; i++)
+                {
+                    _history[i] = new RenderTexture(descriptor) { name = "AlphaTrail" + i, hideFlags = HideFlags.HideAndDontSave };
+                    _history[i].Create();
+                }
                 _seed = true;
             }
             bool AdvanceHistory() => _keepHistory && _time != _lastTime && ++_frames >= 5;
 
-#if !UNITY_6000_4_OR_NEWER
-#pragma warning disable CS0672, CS0618
-            public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
+            Vector2Int GlassSize(int width, int height) => new(
+                Mathf.Max(1, Mathf.RoundToInt(width * (_playfieldRect.z - _playfieldRect.x))),
+                Mathf.Max(1, Mathf.RoundToInt(height * (_playfieldRect.w - _playfieldRect.y))));
+
+            MaterialPropertyBlock GlassParameters(Vector2Int size)
             {
-                var descriptor = renderingData.cameraData.cameraTargetDescriptor;
+                var properties = new MaterialPropertyBlock();
+                AlphaGlassMesh.SetParameters(properties, _material.GetFloat("_Shatter"),
+                    _material.GetFloat("_ShatterPhase"), (float)size.x / size.y);
+                return properties;
+            }
+
+            public void Render(CommandBuffer cmd, RenderTexture source)
+            {
+                var descriptor = source.descriptor;
                 descriptor.depthBufferBits = 0;
                 descriptor.msaaSamples = 1;
                 EnsureHistory(descriptor);
                 Configure(descriptor.width, descriptor.height, false);
-                var source = renderingData.cameraData.renderer.cameraColorTargetHandle;
-                var cmd = CommandBufferPool.Get("Alpha screen filters");
-                try
+                cmd.GetTemporaryRT(InputId, descriptor, FilterMode.Bilinear);
+                cmd.Blit(source, InputId);
+                if (_seed)
                 {
-                    cmd.GetTemporaryRT(InputId, descriptor, FilterMode.Bilinear);
-                    cmd.GetTemporaryRT(OutputId, descriptor, FilterMode.Bilinear);
-                    cmd.Blit(source.nameID, InputId);
-                    if (_seed)
-                    {
-                        foreach (var history in _history) cmd.Blit(InputId, history.nameID);
-                        _seed = false;
-                    }
-                    cmd.Blit(InputId, OutputId, _material, 0);
-                    cmd.Blit(OutputId, source.nameID);
-                    if (AdvanceHistory())
-                    {
-                        cmd.Blit(_history[1].nameID, _history[2].nameID);
-                        cmd.Blit(_history[0].nameID, _history[1].nameID);
-                        cmd.Blit(InputId, _history[0].nameID);
-                        _frames = 0;
-                    }
-                    cmd.ReleaseTemporaryRT(InputId);
-                    cmd.ReleaseTemporaryRT(OutputId);
-                    context.ExecuteCommandBuffer(cmd);
-                    _lastTime = _time;
+                    foreach (var history in _history) cmd.Blit(InputId, history);
+                    _seed = false;
                 }
-                finally { CommandBufferPool.Release(cmd); }
-            }
-#pragma warning restore CS0672, CS0618
-#endif
-            public override void RecordRenderGraph(RenderGraph graph, ContextContainer frameData)
-            {
-                var resources = frameData.Get<UniversalResourceData>();
-                if (resources.isActiveTargetBackBuffer) return;
-                var camera = frameData.Get<UniversalCameraData>();
-                EnsureHistory(camera.cameraTargetDescriptor);
-                var source = resources.activeColorTexture;
-                var descriptor = graph.GetTextureDesc(source);
-                descriptor.name = "Alpha screen filters";
-                descriptor.clearBuffer = false;
-                descriptor.msaaSamples = MSAASamples.None;
-                var destination = graph.CreateTexture(descriptor);
-                var histories = _historyHandles;
-                if (_keepHistory)
+                var glass = _material.IsKeywordEnabled("ALPHA_SHATTER");
+                if (glass)
                 {
-                    for (var i = 0; i < 3; i++) histories[i] = graph.ImportTexture(_history[i]);
-                    if (_seed)
-                    {
-                        foreach (var history in histories) graph.AddBlitPass(source, history, Vector2.one, Vector2.zero, passName: "Alpha trail seed");
-                        _seed = false;
-                    }
+                    var size = GlassSize(descriptor.width,descriptor.height);
+                    cmd.GetTemporaryRT(AlphaGlassMesh.MapId,
+                        new RenderTextureDescriptor(size.x,size.y,AlphaGlassMesh.MapFormat,24),FilterMode.Point);
+                    cmd.SetRenderTarget(AlphaGlassMesh.MapId);
+                    cmd.ClearRenderTarget(true,true,Color.clear);
+                    cmd.DrawMesh(AlphaGlassMesh.Geometry,Matrix4x4.identity,AlphaGlassMesh.Material,0,0,GlassParameters(size));
+                    cmd.SetGlobalTexture(AlphaGlassMesh.MapId,new RenderTargetIdentifier(AlphaGlassMesh.MapId));
                 }
-                Configure(descriptor.width, descriptor.height, true);
-                var properties = new MaterialPropertyBlock();
-                foreach (var name in Floats) properties.SetFloat(name, _material.GetFloat(name));
-                foreach(var filter in MajdataCore.AlphaExtraFilters.All) properties.SetFloat(filter.Uniform,_material.GetFloat(filter.Uniform));
-                properties.SetColor("_TintColor", _material.GetColor("_TintColor"));
-                properties.SetVector("_PlayfieldRect", _playfieldRect);
-                properties.SetVector("_MainTex_TexelSize", _material.GetVector("_MainTex_TexelSize"));
-                for (var i = 0; i < 3; i++) properties.SetTexture(i == 0 ? "_HistoryTex" : "_HistoryTex" + (i + 1), _history[i] != null ? _history[i].rt : Texture2D.blackTexture);
-                var parameters = new RenderGraphUtils.BlitMaterialParameters(source, destination, _material, 0, properties, sourceTexturePropertyID: MainTexId);
-                using (var builder = graph.AddBlitPass(parameters, "Alpha screen filters", returnBuilder: true))
-                    if (_keepHistory) foreach (var history in histories) builder.UseTexture(history);
-                resources.cameraColor = destination;
+                cmd.Blit(InputId, source, _material, 0);
+                if (glass) cmd.ReleaseTemporaryRT(AlphaGlassMesh.MapId);
                 if (AdvanceHistory())
                 {
-                    graph.AddBlitPass(histories[1], histories[2], Vector2.one, Vector2.zero, passName: "Alpha trail oldest");
-                    graph.AddBlitPass(histories[0], histories[1], Vector2.one, Vector2.zero, passName: "Alpha trail middle");
-                    graph.AddBlitPass(source, histories[0], Vector2.one, Vector2.zero, passName: "Alpha trail recent");
+                    cmd.Blit(_history[1], _history[2]);
+                    cmd.Blit(_history[0], _history[1]);
+                    cmd.Blit(InputId, _history[0]);
                     _frames = 0;
                 }
+                cmd.ReleaseTemporaryRT(InputId);
                 _lastTime = _time;
             }
+
             void ReleaseHistory()
             {
-                for (var i = 0; i < 3; i++) { _history[i]?.Release(); _history[i] = null; }
+                for (var i = 0; i < 3; i++)
+                {
+                    if (!_history[i]) continue;
+                    _history[i].Release();
+                    UnityEngine.Object.Destroy(_history[i]);
+                    _history[i] = null;
+                }
                 _seed = false;
                 _frames = 0;
             }
             public void Reset() { ReleaseHistory(); _keepHistory = false; _lastTime = float.NaN; _timeline = null; }
-            public void Dispose() { Reset(); CoreUtils.Destroy(_material); _material = null; }
+            public void Dispose() { Reset(); UnityEngine.Object.Destroy(_material); _material = null; }
         }
     }
 }

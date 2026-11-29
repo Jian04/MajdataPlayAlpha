@@ -1,25 +1,27 @@
-using MajdataPlay.Collections;
+using MajdataPlay.Alpha;
 using MajdataPlay.Scenes.Game.Utils;
 using MajdataPlay.IO;
 using MajdataPlay.Utils;
 using System.Collections.Generic;
 using UnityEngine;
 
+#nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
     public class TouchBorder : MonoBehaviour
     {
         public SensorArea AreaPosition { get; set; } = SensorArea.C;
 
-        List<NoteRegister> queue = new(64);
+        readonly List<NoteDrop> queue = new(64);
 
-        GameObject _two, _three;
-        SpriteRenderer _twoRenderer, _threeRenderer;
+        GameObject _two = null!, _three = null!;
+        SpriteRenderer _twoRenderer = null!, _threeRenderer = null!;
         Sprite[] _normal = new Sprite[2];
         Sprite[] _each = new Sprite[2];
         Sprite[] _break = new Sprite[2];
+        MaterialPropertyBlock _properties;
 
-        readonly float USERSETTING_TOUCH_SCALE = MajEnv.Settings?.Display.TouchScale ?? 1;
+        readonly float USERSETTING_TOUCH_SCALE = MajEnv.UserSettings?.Display.TouchScale ?? 1;
         void Start()
         {
             var index = AreaPosition.GetIndex();
@@ -32,12 +34,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 _ => 'C',
             };
             var pos = NoteHelper.GetTouchAreaPosition(index, area);
-            transform.position = pos;
-            transform.localScale *= USERSETTING_TOUCH_SCALE;
+            NoteHelper.Sorting.SetPosition(transform, pos);
+            var scale = transform.localScale;
+            transform.localScale = new Vector3(scale.x * USERSETTING_TOUCH_SCALE, scale.y * USERSETTING_TOUCH_SCALE, 1f);
             _two = transform.GetChild(0).gameObject;
             _three = transform.GetChild(1).gameObject;
             _twoRenderer = _two.GetComponent<SpriteRenderer>();
             _threeRenderer = _three.GetComponent<SpriteRenderer>();
+            NoteHelper.Sorting.Apply(_twoRenderer, NoteHelper.Sorting.NoteLayer.Touch);
+            NoteHelper.Sorting.Apply(_threeRenderer, NoteHelper.Sorting.NoteLayer.Touch);
             var skin = MajInstances.SkinManager.GetTouchSkin();
             skin.Border_Normal.CopyTo(_normal);
             skin.Border_Each.CopyTo(_each);
@@ -52,23 +57,14 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _two.SetActive(true);
             _three.SetActive(true);
         }
-        public void Add(bool isBreak, bool isEach)
+        internal void Add(NoteDrop note)
         {
-            var register = new NoteRegister()
-            {
-                IsBreak = isBreak,
-                IsEach = isEach
-            };
-            queue.Add(register);
+            queue.Add(note);
             Refresh();
         }
-        public void Remove()
+        internal void Remove(NoteDrop note)
         {
-            if (!queue.IsEmpty())
-            {
-                queue.RemoveAt(0);
-            }
-            Refresh();
+            if (queue.Remove(note)) Refresh();
         }
         internal void Clear()
         {
@@ -77,61 +73,25 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         }
         void Refresh()
         {
-            if (queue.Count < 2)
-            {
-                _twoRenderer.enabled = false;
-                _threeRenderer.enabled = false;
-                return;
-            }
-
-            var first = queue[1];
-            NoteRegister? second = null;
-            if (queue.Count > 2)
-            {
-                second = queue[2];
-            }
-
-            _twoRenderer.enabled = true;
-            if (first.IsBreak)
-            {
-                _twoRenderer.sprite = _break[0];
-            }
-            else if (first.IsEach)
-            {
-                _twoRenderer.sprite = _each[0];
-            }
-            else
-            {
-                _twoRenderer.sprite = _normal[0];
-            }
-
-            if (second is not null)
-            {
-                var _second = (NoteRegister)second;
-                _threeRenderer.enabled = true;
-                if (_second.IsBreak)
-                {
-                    _threeRenderer.sprite = _break[1];
-                }
-                else if (_second.IsEach)
-                {
-                    _threeRenderer.sprite = _each[1];
-                }
-                else
-                {
-                    _threeRenderer.sprite = _normal[1];
-                }
-            }
-            else
-            {
-                _threeRenderer.enabled = false;
-            }
-
+            _twoRenderer.enabled = queue.Count >= 2;
+            _threeRenderer.enabled = queue.Count >= 3;
+            if (_twoRenderer.enabled) SetSprite(_twoRenderer, queue[1], 0);
+            if (_threeRenderer.enabled) SetSprite(_threeRenderer, queue[2], 1);
         }
-        struct NoteRegister
+
+        void SetSprite(SpriteRenderer renderer, NoteDrop note, int index) =>
+            renderer.sprite = (note.IsBreak ? _break : note.IsEach ? _each : _normal)[index];
+
+        void LateUpdate()
         {
-            public bool IsBreak { get; set; }
-            public bool IsEach { get; set; }
+            if (_twoRenderer.enabled) queue[1].ApplyTouchBorder(_twoRenderer, ref _properties);
+            if (_threeRenderer.enabled) queue[2].ApplyTouchBorder(_threeRenderer, ref _properties);
+        }
+
+        void OnDestroy()
+        {
+            AlphaNoteMaterial.Release(_twoRenderer);
+            AlphaNoteMaterial.Release(_threeRenderer);
         }
     }
 }

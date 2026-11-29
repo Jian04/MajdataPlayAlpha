@@ -1,19 +1,14 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
-using UnityEngine.Rendering.RenderGraphModule;
-using UnityEngine.Rendering.RenderGraphModule.Util;
 using MajdataPlay.Scenes.Game;
 
 namespace MajdataPlay.Alpha
 {
-    internal sealed class AlphaNoiseRenderPass : ScriptableRenderPass
+    internal sealed class AlphaNoiseRenderPass
     {
         AlphaVisualTimeline timeline;
         AlphaNoiseController owner;
         readonly AlphaNoiseRenderer compositor=new();
-        RTHandle maskHandle;
-        internal AlphaNoiseRenderPass() { renderPassEvent=RenderPassEvent.AfterRenderingPostProcessing-1; requiresIntermediateTexture=true; ConfigureInput(ScriptableRenderPassInput.Color); }
         internal bool Prepare(AlphaVisualTimeline value)
         {
             if(timeline!=value || !owner) {
@@ -23,37 +18,24 @@ namespace MajdataPlay.Alpha
                 owner.Configure(value.NoiseEvents,()=>Majdata<INoteController>.Instance?.ThisFrameSec ?? 0,value);
             }
             owner.RenderAt(owner.Time);
-            return value.HasNoise;
+            return owner.HasActive;
         }
-        public override void RecordRenderGraph(RenderGraph graph,ContextContainer frameData)
+        static readonly int Output = Shader.PropertyToID("_AlphaNoiseOutput");
+
+        internal void Render(CommandBuffer commands, Camera camera, RenderTexture target)
         {
-            if(!owner || (!owner.HasActive && !owner.HasWarnings)) return;
-            var resources=frameData.Get<UniversalResourceData>(); if(resources.isActiveTargetBackBuffer) return;
-            var camera=frameData.Get<UniversalCameraData>();
-            if (owner.HasActive)
-            {
-                var descriptor=graph.GetTextureDesc(resources.activeColorTexture);
-                var material=compositor.Prepare(owner,camera.camera,descriptor.width,descriptor.height); if(!material) return;
-                var masks=(RenderTexture)material.GetTexture("_Masks");
-                if(maskHandle==null || maskHandle.rt!=masks) { maskHandle?.Release(); maskHandle=RTHandles.Alloc(masks); }
-                var mask=graph.ImportTexture(maskHandle);
-                var properties=new MaterialPropertyBlock();
-                properties.SetTexture("_Masks",masks);
-                properties.SetTexture("_Styles",material.GetTexture("_Styles"));
-                properties.SetTexture("_DisplaceTex",material.GetTexture("_DisplaceTex"));
-                properties.SetTexture("_SparkTex",material.GetTexture("_SparkTex"));
-                properties.SetVector("_OutputSize",material.GetVector("_OutputSize"));
-                properties.SetFloat("_ZoneTime",(float)owner.Time);
-                properties.SetFloat("_AlphaClipSpace",1);
-                properties.SetVector("_PlayfieldRect",AlphaScreenRenderFeature.FieldRect(camera.camera));
-                descriptor.name="Alpha noise final composite"; descriptor.clearBuffer=false; descriptor.msaaSamples=MSAASamples.None;
-                var destination=graph.CreateTexture(descriptor);
-                var parameters=new RenderGraphUtils.BlitMaterialParameters(resources.activeColorTexture,destination,material,3,properties,sourceTexturePropertyID:Shader.PropertyToID("_MainTex"));
-                using(var builder=graph.AddBlitPass(parameters,"Alpha noise final composite",returnBuilder:true)) builder.UseTexture(mask);
-                resources.cameraColor=destination;
-            }
+            var material = compositor.Prepare(owner, camera, target.width, target.height);
+            if (!material) return;
+            material.SetFloat("_AlphaClipSpace", 0);
+            var descriptor = target.descriptor;
+            descriptor.depthBufferBits = 0;
+            descriptor.msaaSamples = 1;
+            commands.GetTemporaryRT(Output, descriptor, FilterMode.Bilinear);
+            commands.Blit(target, Output, material, 3);
+            commands.Blit(Output, target);
+            commands.ReleaseTemporaryRT(Output);
         }
         internal void Reset() { timeline=null; if(owner) { owner.Clear(); if(Application.isPlaying) Object.Destroy(owner.gameObject); else Object.DestroyImmediate(owner.gameObject); } owner=null; }
-        internal void Dispose() { Reset(); maskHandle?.Release(); maskHandle=null; compositor.Dispose(); }
+        internal void Dispose() { Reset(); compositor.Dispose(); }
     }
 }

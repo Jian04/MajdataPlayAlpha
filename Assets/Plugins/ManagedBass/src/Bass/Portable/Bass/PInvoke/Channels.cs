@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using ManagedBass.Interop;
 
 namespace ManagedBass
 {
@@ -38,6 +39,26 @@ namespace ManagedBass
         static extern int BASS_ChannelSetDSP(int Handle, DSPProcedure Procedure, IntPtr User, int Priority);
 
         /// <summary>
+        /// Keeps the static DSP trampoline alive while BASS can call it.
+        /// </summary>
+        static readonly DSPProcedure DSPTrampoline = OnDSP;
+
+        /// <summary>
+        /// Routes a DSP callback to the procedure registered by <see cref="ChannelSetDSP" />.
+        /// </summary>
+        /// <param name="Handle">The DSP handle.</param>
+        /// <param name="Channel">The channel the DSP is set on.</param>
+        /// <param name="Buffer">The sample data to process.</param>
+        /// <param name="Length">The number of bytes to process.</param>
+        /// <param name="User">The <see cref="CallbackContext.Id"/> of the DSP's context.</param>
+        [MonoPInvokeCallback(typeof(DSPProcedure))]
+        static void OnDSP(int Handle, int Channel, IntPtr Buffer, int Length, IntPtr User)
+        {
+            if (CallbackContext<DSPProcedure>.TryGet(User, out var context))
+                context.Procedure(Handle, Channel, Buffer, Length, context.User);
+        }
+
+        /// <summary>
         /// Sets up a User DSP function on a stream, MOD music, or recording channel.
         /// </summary>
         /// <param name="Handle">The channel Handle... a HSTREAM, HMUSIC, or HRECORD.</param>
@@ -69,14 +90,20 @@ namespace ManagedBass
         /// <para>
         /// Unlike Bass.Net, a reference to <paramref name="Procedure"/> doesn't need to be held by you manually.
         /// ManagedBass automatically holds a reference and frees it when the Channel is freed or DSP is removed via <see cref="ChannelRemoveDSP"/>.
+        /// BASS calls it through a static trampoline, so it can be any delegate, also on AOT runtimes such as IL2CPP.
         /// </para>
         /// </remarks>
         public static int ChannelSetDSP(int Handle, DSPProcedure Procedure, IntPtr User = default(IntPtr), int Priority = 0)
         {
-            var h = BASS_ChannelSetDSP(Handle, Procedure, User, Priority);
+            if (Procedure == null)
+                return BASS_ChannelSetDSP(Handle, null, User, Priority);
 
-            if (h != 0)
-                ChannelReferences.Add(Handle, h, Procedure);
+            var context = new CallbackContext<DSPProcedure>(Procedure, User);
+            var h = BASS_ChannelSetDSP(Handle, DSPTrampoline, context.Id, Priority);
+
+            if (h == 0)
+                context.Release();
+            else ChannelReferences.Add(Handle, h, context);
 
             return h;
         }
@@ -103,8 +130,56 @@ namespace ManagedBass
         #endregion
 
         #region ChannelSync
+        /// <summary>
+        /// Sets a sync without the reference handling of <see cref="ChannelSetSync" />. <paramref name="Procedure"/> must be a static method marked with <see cref="MonoPInvokeCallbackAttribute"/>, kept alive while the sync exists.
+        /// </summary>
+        /// <param name="Handle">The channel handle.</param>
+        /// <param name="Type">The type of sync.</param>
+        /// <param name="Parameter">The sync parameters, depends on the sync type.</param>
+        /// <param name="Procedure">The callback function.</param>
+        /// <param name="User">User instance data to pass to the callback function.</param>
+        /// <returns>If succesful, the new synchronizer's handle is returned, else 0 is returned.</returns>
         [DllImport(DllName)]
-        static extern int BASS_ChannelSetSync(int Handle, SyncFlags Type, long Parameter, SyncProcedure Procedure, IntPtr User);
+        internal static extern int BASS_ChannelSetSync(int Handle, SyncFlags Type, long Parameter, SyncProcedure Procedure, IntPtr User);
+
+        /// <summary>
+        /// Keeps the static sync trampoline alive while BASS can call it. Also used for mixer source syncs.
+        /// </summary>
+        internal static readonly SyncProcedure SyncTrampoline = OnSync;
+
+        /// <summary>
+        /// Routes a sync callback to the procedure registered by <see cref="ChannelSetSync" />.
+        /// </summary>
+        /// <param name="Handle">The sync handle.</param>
+        /// <param name="Channel">The channel the sync occurred on.</param>
+        /// <param name="Data">Additional data associated with the sync's occurrence.</param>
+        /// <param name="User">The <see cref="CallbackContext.Id"/> of the sync's context.</param>
+        [MonoPInvokeCallback(typeof(SyncProcedure))]
+        static void OnSync(int Handle, int Channel, int Data, IntPtr User)
+        {
+            if (!CallbackContext<SyncProcedure>.TryGet(User, out var context))
+                return;
+
+            context.Procedure(Handle, Channel, Data, context.User);
+            context.ReleaseAfterCall(Channel, Handle);
+        }
+
+        /// <summary>
+        /// Gets when the context of a sync callback is released.
+        /// </summary>
+        /// <param name="Type">The type of sync, including its flags.</param>
+        /// <returns>
+        /// <see cref="CallbackLifetime.UntilFinalCall"/> for free syncs, which fire while the channel is being freed,
+        /// <see cref="CallbackLifetime.OneTime"/> for one-time syncs, which BASS removes after they fire,
+        /// and <see cref="CallbackLifetime.Channel"/> for the others.
+        /// </returns>
+        internal static CallbackLifetime GetSyncLifetime(SyncFlags Type)
+        {
+            if ((Type & ~(SyncFlags.Onetime | SyncFlags.Mixtime | SyncFlags.Thread)) == SyncFlags.Free)
+                return CallbackLifetime.UntilFinalCall;
+
+            return Type.Has(SyncFlags.Onetime) ? CallbackLifetime.OneTime : CallbackLifetime.Channel;
+        }
 
         /// <summary>
         /// Sets up a synchronizer on a MOD music, stream or recording channel.
@@ -138,23 +213,22 @@ namespace ManagedBass
         /// <para>With recording channels, <see cref="SyncFlags.Position"/> syncs are triggered just before the <see cref="RecordProcedure" /> receives the block of data containing the sync position.</para>
         /// <para>
         /// Unlike Bass.Net, a reference to <paramref name="Procedure"/> doesn't need to be held by you manually.
-        /// ManagedBass automatically holds a reference and frees it when the Channel is freed or Sync is removed via <see cref="ChannelRemoveSync"/>.
+        /// ManagedBass automatically holds a reference and frees it when the Channel is freed or Sync is removed via <see cref="ChannelRemoveSync"/>,
+        /// or after the sync fired if it is a <see cref="SyncFlags.Onetime"/> or <see cref="SyncFlags.Free"/> sync.
+        /// BASS calls it through a static trampoline, so it can be any delegate, also on AOT runtimes such as IL2CPP.
         /// </para>
         /// </remarks>
         public static int ChannelSetSync(int Handle, SyncFlags Type, long Parameter, SyncProcedure Procedure, IntPtr User = default(IntPtr))
         {
-            // Define a dummy SyncProcedure for OneTime syncs.
-            var proc = Type.Has(SyncFlags.Onetime)
-                ? ((I, Channel, Data, Ptr) =>
-                {
-                    Procedure(I, Channel, Data, Ptr);
-                    ChannelReferences.Remove(Channel, I);
-                }) : Procedure;
+            if (Procedure == null)
+                return BASS_ChannelSetSync(Handle, Type, Parameter, null, User);
 
-            var h = BASS_ChannelSetSync(Handle, Type, Parameter, proc, User);
+            var context = new CallbackContext<SyncProcedure>(Procedure, User, GetSyncLifetime(Type));
+            var h = BASS_ChannelSetSync(Handle, Type, Parameter, SyncTrampoline, context.Id);
 
-            if (h != 0)
-                ChannelReferences.Add(Handle, h, proc);
+            if (h == 0)
+                context.Release();
+            else ChannelReferences.Add(Handle, h, context);
 
             return h;
         }
