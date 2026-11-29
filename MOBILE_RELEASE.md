@@ -52,7 +52,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath 'D:\Maimai\release\MajdataPlayAlpha-
 ~~~
 
 5. 打开仓库 Actions → **Build unsigned iOS IPA** → **Run workflow**，填写下载直链和 SHA256，然后运行。使用标准 macos-26 和 Xcode 26.6，最长 120 分钟；不选择付费 Larger runner。上游 iOS 网络库包含 Apple LLVM 21 位码，Xcode 16.4 无法链接。
-6. 成功后，打开这次运行的 Artifacts，下载 MajdataPlayAlpha-alpha.0.6.1-unsigned-IPA。解压得到未签名 IPA，发给用户按下文自签即可。Artifacts 本配置保留 7 天，正式发布前将 IPA 另存到本机或自己的 Release。
+6. 成功后，打开这次运行的 Artifacts，下载 MajdataPlayAlpha-alpha.0.6.2-unsigned-IPA。解压得到未签名 IPA，发给用户按下文自签即可。Artifacts 本配置保留 7 天，正式发布前将 IPA 另存到本机或自己的 Release。
 7. 失败时下载 iOS-build-log 查看 Xcode 的原始错误。工作流运行结果、IPA 归档成功与 iPhone 实机测试分别确认。
 
 [手动运行工作流](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [下载构建产物](https://docs.github.com/en/actions/tutorials/store-and-share-data)

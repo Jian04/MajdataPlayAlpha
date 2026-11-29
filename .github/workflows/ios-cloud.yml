@@ -2,35 +2,74 @@ name: Build unsigned iOS IPA
 on:
   workflow_dispatch:
     inputs:
+      xcode_release_tag:
+        description: "暂存 Xcode ZIP 的草稿发布标签"
+        required: false
+        type: string
       xcode_zip_url:
         description: "Xcode ZIP 的 HTTPS 下载直链"
-        required: true
+        required: false
         type: string
       xcode_zip_sha256:
         description: "Xcode ZIP 的 SHA256"
         required: true
         type: string
-permissions:
-  contents: read
+permissions: {}
 jobs:
+  stage-xcode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # GitHub only lists draft releases to callers with push access.
+      contents: write
+    steps:
+      - name: Fetch and verify the Xcode export
+        env:
+          GH_TOKEN: ${{ github.token }}
+          XCODE_RELEASE_TAG: ${{ inputs.xcode_release_tag }}
+          XCODE_ZIP_URL: ${{ inputs.xcode_zip_url }}
+          XCODE_ZIP_SHA256: ${{ inputs.xcode_zip_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$XCODE_ZIP_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
+          if [[ -n "$XCODE_RELEASE_TAG" ]]; then
+            [[ "$XCODE_RELEASE_TAG" =~ ^codex-ios-build-[a-z0-9-]+$ && -z "$XCODE_ZIP_URL" ]]
+            [[ "$(gh release view "$XCODE_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == true ]]
+            gh release download "$XCODE_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --pattern xcode.zip --output "$RUNNER_TEMP/xcode.zip"
+          else
+            [[ "$XCODE_ZIP_URL" == https://* ]]
+            curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
+              "$XCODE_ZIP_URL" -o "$RUNNER_TEMP/xcode.zip"
+          fi
+          printf '%s  %s\n' "$XCODE_ZIP_SHA256" "$RUNNER_TEMP/xcode.zip" | sha256sum -c -
+      - uses: actions/upload-artifact@v7
+        with:
+          name: xcode-build-input
+          path: ${{ runner.temp }}/xcode.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
   ios:
+    needs: stage-xcode
     runs-on: macos-26
     timeout-minutes: 120
     env:
       # The bundled iOS libcurl contains Apple LLVM 21 bitcode.
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
-      - name: Download and verify Xcode export
+      - uses: actions/download-artifact@v8
+        with:
+          name: xcode-build-input
+          path: ${{ runner.temp }}
+      - name: Verify and extract the Xcode export
         env:
-          XCODE_ZIP_URL: ${{ inputs.xcode_zip_url }}
           XCODE_ZIP_SHA256: ${{ inputs.xcode_zip_sha256 }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$XCODE_ZIP_URL" == https://* ]]
-          [[ "$XCODE_ZIP_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
-          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
-            "$XCODE_ZIP_URL" -o "$RUNNER_TEMP/xcode.zip"
           printf '%s  %s\n' "$XCODE_ZIP_SHA256" "$RUNNER_TEMP/xcode.zip" | shasum -a 256 -c -
           ditto -x -k "$RUNNER_TEMP/xcode.zip" "$RUNNER_TEMP/xcode"
           # ZIP timestamps use the exporter timezone; Bee rejects future inputs.
@@ -46,7 +85,7 @@ jobs:
       - name: Downloadable IPA
         uses: actions/upload-artifact@v7
         with:
-          name: MajdataPlayAlpha-alpha.0.6.1-unsigned-IPA
+          name: MajdataPlayAlpha-alpha.0.6.2-unsigned-IPA
           path: ${{ runner.temp }}/ios-output/*-unsigned.ipa
           if-no-files-found: error
           compression-level: 0
